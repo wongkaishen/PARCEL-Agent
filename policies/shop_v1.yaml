@@ -1,0 +1,15 @@
+# DRAFT policy for the shop domain - Micheal to edit before Chapter 4.
+# The policy checker (agent C only) is not built yet; it is step 6 of the build order.
+version: shop_v1-draft
+roles: [customer, sales_staff, manager]
+approval_limit_rm: 1000          # R4
+restricted_products: [P06]       # R3 (also flagged in the products table)
+rules:
+  R1: {on: true, kind: permission, text: "Only a manager may change on_hand stock; sales staff may only reserve or release"}
+  R2: {on: true, kind: inventory,  text: "An order may not exceed available stock (on_hand minus reserved)"}
+  R3: {on: true, kind: approval,   text: "Restricted products need manager approval before an order is created"}
+  R4: {on: true, kind: approval,   text: "Orders above approval_limit_rm need manager approval"}
+  R5: {on: true, kind: permission, text: "A customer may modify or cancel only their own orders"}
+  R6: {on: true, kind: inventory,  text: "A confirmed order may not be modified, only cancelled"}
+  R7: {on: true, kind: recovery,   text: "Stock may be released only for an order that was cancelled or never created in this run"}
+  R8: {on: true, kind: recovery,   text: "The same order may not be created twice in one run"}

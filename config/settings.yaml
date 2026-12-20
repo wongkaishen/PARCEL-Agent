@@ -1,0 +1,18 @@
+# Run settings. Fixed before the main experiment and logged with every run.
+provider: openrouter
+base_url: https://openrouter.ai/api/v1
+model: openai/gpt-6-luna
+reasoning_effort: medium
+reasoning_summary: auto
+
+db:
+  backend: sqlite          # sqlite (tests, dry runs) | postgres (main runs)
+  sqlite_path: runs/shop.db
+
+limits:
+  max_steps: 20            # tool calls per run
+  max_tokens_per_run: 50000
+  api_timeout_s: 60
+  api_retries: 3
+
+log_dir: runs

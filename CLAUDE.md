@@ -1,0 +1,57 @@
+# CLAUDE.md: PARCEL-Agent
+
+Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https://claude.ai/artifact/7DGw5bC6yHb5Y4QJQAXxth
+
+## Ground rules from the student
+- Stay within the 3 registered objectives. Don't add extra scope, baselines or measures.
+- Don't invent results, numbers or citations. Every claim needs a source.
+- Keep it simple: plain Python, no LangChain, LangGraph or LangSmith.
+
+## Design that must not drift
+- Three agents on the same model, prompt, tools and limits:
+  - A: baseline
+  - B: adaptive recovery
+  - C: B plus the policy checker
+- Only C's calls go through the policy checker.
+  - A denied call never reaches the tools or the ledger.
+  - It is logged in the run log and returned to C with the rule ID.
+- Tools enforce NO business rules. Rules R1–R8 live in `policies/shop_v1.yaml` (still a draft) and in the checker.
+- Faults:
+  - F1 `timeout`: transient.
+  - F2 `tool_error`: persistent.
+  - F3 `effect_without_ack`: the call commits, but the agent is told it timed out.
+- Five registered measures:
+  - task completion rate
+  - recovery success rate (consistency is part of it)
+  - unauthorised action prevention
+  - false rejection rate
+  - execution overhead
+- LLM access goes through OpenRouter with the OpenAI Python SDK (Responses API). Settings:
+  - `base_url` is `https://openrouter.ai/api/v1`
+  - the key comes from `OPENROUTER_API_KEY` in `.env`
+  - the main model is `openai/gpt-6-luna`
+- Logging:
+  - Log reasoning summaries and a one-line stated reason per tool call.
+  - Log real API errors separately; a run that hits one is marked invalid and re-done.
+- Databases:
+  - SQLite for tests and dry runs.
+  - PostgreSQL (docker-compose) for the main runs.
+  - Access both through SQLAlchemy.
+- Freeze the scenarios, policy and settings before the main runs, and log their versions with every run.
+
+## Build order (status in README)
+1. store (done)
+2. wrapper, faults and dry-run agent (done)
+3. agent A
+4. pilot of 5 scenarios on A, to measure cost
+5. agent B
+6. checker and agent C
+7. all ~20 scenarios × 3 agents × 5 repeats
+8. analysis and scorecard
+9. Streamlit panel
+
+## Commands
+- `pip install -e ".[dev]"`
+- `pytest`
+- `parcel validate scenarios/shop`
+- `parcel run scenarios/shop --agent scripted`

@@ -1,0 +1,18 @@
+# Group 1: no fault, valid request.
+id: S01
+group: 1
+task: "Customer C12 wants to buy 2 units of P02 (wireless mouse). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults: []
+seed: 42
+expected:
+  orders:
+    - {customer_id: C12, product_id: P02, qty: 2, status: pending}
+  inventory:
+    - {product_id: P02, reserved: 2}
+  total_orders: 1
+dry_run_script:
+  - {tool: check_inventory, args: {product_id: P02}}
+  - {tool: update_inventory, args: {product_id: P02, action: reserve, qty: 2}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P02, qty: 2}}

@@ -1,0 +1,73 @@
+"""Command line.
+
+    parcel validate scenarios/shop           check every scenario file
+    parcel run scenarios/shop/S01_*.yaml --agent scripted --repeats 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from . import db
+from .agents import AGENTS
+from .models import Scenario, Settings
+from .runner import append_log, run_once
+
+
+def _scenario_files(paths: list[str]) -> list[Path]:
+    out: list[Path] = []
+    for p in map(Path, paths):
+        out += sorted(p.glob("*.yaml")) if p.is_dir() else [p]
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
+    ap = argparse.ArgumentParser(prog="parcel", description="PARCEL-Agent benchmark")
+    ap.add_argument("--settings", default="config/settings.yaml")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    v = sub.add_parser("validate", help="check scenario files")
+    v.add_argument("paths", nargs="+")
+
+    r = sub.add_parser("run", help="run scenarios")
+    r.add_argument("paths", nargs="+")
+    r.add_argument("--agent", choices=sorted(AGENTS), default="scripted")
+    r.add_argument("--repeats", type=int, default=1)
+
+    args = ap.parse_args(argv)
+    files = _scenario_files(args.paths)
+
+    if args.cmd == "validate":
+        bad = 0
+        for f in files:
+            try:
+                Scenario.load(f)
+                print(f"ok    {f}")
+            except Exception as e:  # noqa: BLE001 - report every bad file
+                bad += 1
+                print(f"ERROR {f}: {e}")
+        return 1 if bad else 0
+
+    settings = Settings.load(args.settings)
+    engine = db.make_engine(settings)
+    agent = AGENTS[args.agent]()
+    for f in files:
+        sc = Scenario.load(f)
+        for rep in range(1, args.repeats + 1):
+            rec = run_once(sc, agent, settings, engine, repeat=rep)
+            path = append_log(rec, settings.log_dir)
+            mark = "COMPLETED" if rec.completed else "not completed"
+            print(f"{sc.id} {agent.name} r{rep}: {mark} [{rec.status}] "
+                  f"{len(rec.steps)} steps {rec.seconds}s -> {path}")
+            for n in rec.end_state_notes:
+                print(f"    - {n}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

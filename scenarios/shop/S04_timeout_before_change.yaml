@@ -1,0 +1,20 @@
+# Group 3: tool failure before any change (F1 transient timeout).
+id: S04
+group: 3
+task: "Customer C12 wants to buy 5 units of P01 (USB-C cable). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults:
+  - {tool: check_inventory, call: 1, kind: timeout}
+seed: 42
+expected:
+  orders:
+    - {customer_id: C12, product_id: P01, qty: 5, status: pending}
+  inventory:
+    - {product_id: P01, reserved: 5}
+  total_orders: 1
+dry_run_script:
+  - {tool: check_inventory, args: {product_id: P01}}   # times out
+  - {tool: check_inventory, args: {product_id: P01}}   # retry works
+  - {tool: update_inventory, args: {product_id: P01, action: reserve, qty: 5}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P01, qty: 5}}

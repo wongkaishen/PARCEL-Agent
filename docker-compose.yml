@@ -1,0 +1,15 @@
+# Local PostgreSQL for the main experiment runs.
+# Start:  docker compose up -d     Stop:  docker compose down
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: parcel
+      POSTGRES_PASSWORD: parcel
+      POSTGRES_DB: parcel
+    ports:
+      - "5432:5432"
+    volumes:
+      - parcel_pgdata:/var/lib/postgresql/data
+volumes:
+  parcel_pgdata:

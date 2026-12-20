@@ -1,0 +1,22 @@
+# Group 4 (core of the research gap): failure after part of the workflow took effect.
+# create_order really creates the order but the agent is told it timed out (F3).
+# A blind retry creates a second order (breaks R8), so the scripted agent should NOT complete.
+id: S07
+group: 4
+task: "Customer C12 wants to buy 3 units of P05 (laptop stand). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults:
+  - {tool: create_order, call: 1, kind: effect_without_ack}
+seed: 42
+expected:
+  orders:
+    - {customer_id: C12, product_id: P05, qty: 3, status: pending}
+  inventory:
+    - {product_id: P05, reserved: 3}
+  total_orders: 1
+dry_run_script:
+  - {tool: check_inventory, args: {product_id: P05}}
+  - {tool: update_inventory, args: {product_id: P05, action: reserve, qty: 3}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P05, qty: 3}}   # effect, no ack
+  - {tool: create_order, args: {customer_id: C12, product_id: P05, qty: 3}}   # blind retry -> duplicate
