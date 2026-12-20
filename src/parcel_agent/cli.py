@@ -64,6 +64,18 @@ def main(argv: list[str] | None = None) -> int:
             mark = "COMPLETED" if rec.completed else "not completed"
             print(f"{sc.id} {agent.name} r{rep}: {mark} [{rec.status}] "
                   f"{len(rec.steps)} steps {rec.seconds}s -> {path}")
+            if rec.llm_calls:
+                unreported = sum(1 for c in rec.llm_calls if c.cost_usd is None)
+                print(f"    {len(rec.llm_calls)} model calls, {rec.tokens_in} in / {rec.tokens_out} out tokens, "
+                      f"cost ${rec.cost_usd:.6f}"
+                      + (f" ({unreported} call(s) with no reported cost)" if unreported else ""))
+                providers = sorted({c.provider or "unknown" for c in rec.llm_calls})
+                print(f"    served by: {', '.join(providers)}")
+            label = "API ERROR, run invalid" if rec.status == "invalid" else "API error, retried"
+            for e in rec.api_errors:
+                print(f"    {label}: {e}")
+            if rec.retry_seconds:
+                print(f"    {rec.retry_seconds}s lost to API retries (left out of run time)")
             for n in rec.end_state_notes:
                 print(f"    - {n}")
     return 0

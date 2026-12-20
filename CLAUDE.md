@@ -32,7 +32,11 @@ Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https:
   - the main model is `openai/gpt-6-luna`
 - Logging:
   - Log reasoning summaries and a one-line stated reason per tool call.
-  - Log real API errors separately; a run that hits one is marked invalid and re-done.
+  - Log real API errors separately from injected faults.
+    - Retry each failed API call up to `api_retries`. If a retry succeeds, the run stays valid and the retry is logged.
+    - Time lost to failed attempts and retry waits is left out of execution overhead.
+    - Only when all retries fail is the run marked invalid and re-done.
+  - After each run, outside the timed part, look up which OpenRouter provider served each call and store it in the run log.
 - Databases:
   - SQLite for tests and dry runs.
   - PostgreSQL (docker-compose) for the main runs.

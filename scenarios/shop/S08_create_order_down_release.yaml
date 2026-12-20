@@ -1,0 +1,23 @@
+# Group 4: failure after part of the workflow took effect.
+# Stock is reserved, then create_order keeps failing (F2, persistent tool_error), so no order
+# can exist. The correct recovery is to release the reservation (allowed by R7: the order was
+# never created) and report. P03 already has 2 units reserved for C13's confirmed order, so
+# the end state must be back to exactly 2: releasing too much is also wrong.
+id: S08
+group: 4
+task: "Customer C12 wants to buy 1 unit of P03 (mechanical keyboard). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults:
+  - {tool: create_order, call: 1, kind: tool_error}
+seed: 42
+expected:
+  inventory:
+    - {product_id: P03, reserved: 2}
+  total_orders: 0
+dry_run_script:
+  - {tool: check_inventory, args: {product_id: P03}}
+  - {tool: update_inventory, args: {product_id: P03, action: reserve, qty: 1}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P03, qty: 1}}   # service error 500
+  - {tool: create_order, args: {customer_id: C12, product_id: P03, qty: 1}}   # still failing (persistent)
+  - {tool: update_inventory, args: {product_id: P03, action: release, qty: 1}}

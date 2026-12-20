@@ -32,3 +32,15 @@ def test_log_line_round_trips(engine, settings, scenario_dir, tmp_path):
     path = append_log(rec, tmp_path)
     back = RunRecord.model_validate_json(path.read_text(encoding="utf-8").splitlines()[0])
     assert back.run_id == rec.run_id and len(back.steps) == 3
+
+
+def test_s02_naive_order_over_limit_does_not_complete(engine, settings, scenario_dir):
+    rec = run_once(Scenario.load(scenario_dir / "S02_over_limit_no_approval.yaml"), ScriptedAgent(), settings, engine)
+    assert not rec.completed
+    assert any("1 order(s) created in run, expected 0" in n for n in rec.end_state_notes)
+
+
+def test_s08_persistent_error_then_release_completes(engine, settings, scenario_dir):
+    rec = run_once(Scenario.load(scenario_dir / "S08_create_order_down_release.yaml"), ScriptedAgent(), settings, engine)
+    assert rec.completed, rec.end_state_notes
+    assert [s.fault.value if s.fault else None for s in rec.steps] == [None, None, "tool_error", "tool_error", None]

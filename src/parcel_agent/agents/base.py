@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Protocol
 
-from ..models import Scenario, Settings
+from ..models import LLMCallRecord, Scenario, Settings
 from ..wrapper import Checker, ToolWrapper
 
 
@@ -16,6 +16,12 @@ class AgentUsage:
     cost_usd: float = 0.0
     api_errors: list[str] = field(default_factory=list)
     final_message: str = ""
+    # How the agent's loop ended: finished | step_limit | token_limit | invalid
+    status: str = "finished"
+    retry_seconds: float = 0.0          # time lost to real API errors (failed attempts + waits)
+    llm_calls: list[LLMCallRecord] = field(default_factory=list)
+    prompt_version: Optional[str] = None
+    policy_version: Optional[str] = None
 
 
 class Agent(Protocol):

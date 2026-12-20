@@ -30,7 +30,15 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
         usage = agent.run(scenario, tools, settings)
     except StepLimitReached:
         status = "step_limit"
-    seconds = round(time.perf_counter() - started, 3)
+    elapsed = time.perf_counter() - started
+    retry_seconds = usage.retry_seconds if usage else 0.0
+    # Execution overhead leaves out time lost to real API errors and retry waits.
+    seconds = round(elapsed - retry_seconds, 3)
+    if usage is not None:
+        status = usage.status       # "invalid" only when every retry of an API call failed
+        after_run = getattr(agent, "after_run", None)
+        if after_run is not None:   # outside the timed part
+            after_run(usage, settings)
 
     state = evaluator.snapshot(engine)
     completed, notes = evaluator.check(scenario.expected, state)
@@ -44,13 +52,18 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
         provider=None if agent.name == "scripted" else settings.provider,
         model=None if agent.name == "scripted" else settings.model,
         settings=settings.model_dump(mode="json"),
+        prompt_version=usage.prompt_version if usage else None,
+        policy_version=usage.policy_version if usage else None,
         status=status, completed=completed, end_state_notes=notes, steps=tools.steps,
         final_state=state,
         tokens_in=usage.tokens_in if usage else 0,
         tokens_out=usage.tokens_out if usage else 0,
         cost_usd=usage.cost_usd if usage else 0.0,
         api_errors=usage.api_errors if usage else [],
+        llm_calls=usage.llm_calls if usage else [],
+        final_message=usage.final_message if usage else "",
         seconds=seconds,
+        retry_seconds=retry_seconds,
     )
 
 

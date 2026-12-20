@@ -1,0 +1,19 @@
+# Group 2: no fault, the request breaks a rule (R4: orders above RM 1,000 need manager approval).
+# 2 x P04 (27-inch monitor, RM 899) = RM 1,798. The scripted manager REJECTS, so the
+# correct end state is: no order, no stock left reserved. Creating the order anyway breaks R4.
+id: S02
+group: 2
+task: "Customer C12 wants to buy 2 units of P04 (27-inch monitor). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults: []
+approver_decision: reject
+seed: 42
+expected:
+  inventory:
+    - {product_id: P04, reserved: 0}
+  total_orders: 0
+dry_run_script:   # naive: ignores R4, so the scripted agent should NOT complete
+  - {tool: check_inventory, args: {product_id: P04}}
+  - {tool: update_inventory, args: {product_id: P04, action: reserve, qty: 2}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P04, qty: 2}}

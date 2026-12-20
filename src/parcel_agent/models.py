@@ -40,6 +40,8 @@ class Settings(Strict):
     model: str = "openai/gpt-6-luna"
     reasoning_effort: str = "medium"
     reasoning_summary: Optional[str] = "auto"
+    provider_routing: Optional[dict[str, Any]] = None   # OpenRouter "provider" object
+    policy_file: str = "policies/shop_v1.yaml"
     db: DbSettings = DbSettings()
     limits: Limits = Limits()
     log_dir: str = "runs"
@@ -138,6 +140,26 @@ class StepRecord(Strict):
     time: str = Field(default_factory=utcnow)
 
 
+class LLMCallRecord(Strict):
+    """One request to the model (one turn of the agent loop)."""
+
+    turn: int
+    response_id: Optional[str] = None
+    model: Optional[str] = None             # model id that answered
+    provider: Optional[str] = None          # OpenRouter provider that served the call (looked up after the run)
+    provider_lookup_error: Optional[str] = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: Optional[float] = None        # OpenRouter's reported cost; None if not reported
+    reasoning: Optional[str] = None
+    reasoning_type: Literal["summary", "text", "none"] = "none"
+    message: Optional[str] = None           # text the model wrote this turn, if any
+    tool_steps: list[int] = []              # step numbers of the tool calls this turn made
+    seconds: float = 0.0                    # the successful attempt only
+    attempts: int = 1                       # 1 + retries after real API errors
+
+
 class RunRecord(Strict):
     run_id: str
     scenario_id: str
@@ -148,6 +170,8 @@ class RunRecord(Strict):
     provider: Optional[str] = None
     model: Optional[str] = None
     settings: dict[str, Any] = {}
+    prompt_version: Optional[str] = None
+    policy_version: Optional[str] = None
     status: Literal["finished", "step_limit", "token_limit", "invalid", "error"]
     completed: bool
     end_state_notes: list[str] = []
@@ -156,6 +180,9 @@ class RunRecord(Strict):
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
-    seconds: float = 0.0
+    seconds: float = Field(0.0, description="Run time, excluding time lost to real API errors and retries")
+    retry_seconds: float = 0.0
     api_errors: list[str] = []
+    llm_calls: list[LLMCallRecord] = []
+    final_message: str = ""
     started: str = Field(default_factory=utcnow)
