@@ -8,6 +8,7 @@ import openai
 import pytest
 
 from parcel_agent.agents import BaselineAgent, llm
+from parcel_agent.agents.llm import lookup_generation as real_lookup
 from parcel_agent.agents.llm import parse_response, request_kwargs
 from parcel_agent.agents.prompt import PROMPT_VERSION, agent_tools, load_policy, system_prompt
 from parcel_agent.models import Scenario
@@ -207,3 +208,23 @@ def test_provider_lookup_failure_is_logged_not_fatal(engine, settings, s01):
     assert rec.status == "finished" and rec.completed
     assert rec.llm_calls[0].provider is None
     assert "network down" in rec.llm_calls[0].provider_lookup_error
+
+
+def test_provider_lookup_retries_404_with_doubling_waits(settings, monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    calls, waits = [], []
+
+    def fake_urlopen(req, timeout):
+        calls.append(req.full_url)
+        if len(calls) < 3:      # record not published yet
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return io.BytesIO(b'{"data": {"provider_name": "OpenAI"}}')
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    data = real_lookup(settings, "gen-1", sleep=waits.append)
+    assert data["provider_name"] == "OpenAI"
+    assert waits == [1.0, 2.0] and calls[0].endswith("/generation?id=gen-1")

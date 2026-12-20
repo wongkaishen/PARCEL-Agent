@@ -150,13 +150,14 @@ class Caller:
         return None
 
 
-def lookup_generation(settings: Settings, generation_id: str, tries: int = 3,
+def lookup_generation(settings: Settings, generation_id: str, tries: int = 6,
                       wait_s: float = 1.0, sleep: Callable[[float], None] = time.sleep) -> dict:
     """OpenRouter's record of one call (provider_name, total_cost, ...).
 
     The Responses API reply does not say which provider served the call, so the
-    runner asks here after the run, outside the timed part. The record can take a
-    moment to appear, so a 404 is retried a few times.
+    runner asks here after the run, outside the timed part. The record can take
+    several seconds to appear (pilot, 21 Dec: 404 after 3 tries 1 s apart, found
+    minutes later), so a 404 is retried with doubling waits: 1+2+4+8+16 s at most.
     """
     import json
     import urllib.error
@@ -172,5 +173,5 @@ def lookup_generation(settings: Settings, generation_id: str, tries: int = 3,
         except urllib.error.HTTPError as e:
             if e.code != 404 or i == tries - 1:
                 raise
-            sleep(wait_s)
+            sleep(wait_s * 2 ** i)
     raise RuntimeError("unreachable")
