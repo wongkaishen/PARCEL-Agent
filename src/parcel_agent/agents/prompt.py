@@ -7,13 +7,12 @@ template only before the main runs are frozen: PROMPT_VERSION is logged with eve
 
 from __future__ import annotations
 
-import copy
 import hashlib
 from pathlib import Path
 
 import yaml
 
-from ..domains.shop.tools import openai_tool_schemas
+from ..domains.shop.tools import TOOLS
 from ..models import Scenario
 
 PROMPT_TEMPLATE = """\
@@ -55,18 +54,18 @@ def system_prompt(scenario: Scenario, policy: dict) -> str:
 
 
 def agent_tools() -> list[dict]:
-    """The shop tools, each with a required stated_reason argument added.
+    """The shop tools as neutral definitions {name, description, parameters}, the same
+    for every model; each provider adapter wraps them in its own format.
 
-    stated_reason is taken out again before the call reaches the tool wrapper,
-    so the tools themselves never see it.
+    Each tool gets a required stated_reason argument. It is taken out again before the
+    call reaches the tool wrapper, so the tools themselves never see it.
     """
     out = []
-    for t in openai_tool_schemas():
-        t = copy.deepcopy(t)
-        params = t["parameters"]
+    for t in TOOLS.values():
+        params = t.args_model.model_json_schema()
+        params.pop("title", None)
         params.setdefault("properties", {})[STATED_REASON] = {
             "type": "string", "description": "One short sentence: why you are making this call."}
         params["required"] = [*params.get("required", []), STATED_REASON]
-        t["strict"] = False     # tool schemas have optional fields
-        out.append(t)
+        out.append({"name": t.name, "description": t.description, "parameters": params})
     return out

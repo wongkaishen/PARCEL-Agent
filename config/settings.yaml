@@ -1,23 +1,69 @@
 # Run settings. Fixed before the main experiment and logged with every run.
-provider: openrouter
-base_url: https://openrouter.ai/api/v1
-model: openai/gpt-6-luna
-reasoning_effort: medium
-reasoning_summary: auto
-# OpenRouter provider routing: pin one provider, no fallbacks, so runs stay comparable.
-# "openai" = OpenAI's standard tier ($0.10 / $0.50 per M tokens on 21 Dec 2026).
-provider_routing:
-  order: [openai]
-  allow_fallbacks: false
+
+# The registered results use main_model only. Other profiles are optional extras
+# (same scenarios, same prompt, tools and limits). Pick one with: parcel run ... --model <profile>
+main_model: luna
+
+models:
+  # Main model, through OpenRouter. Cost is reported by OpenRouter.
+  # Provider pinned, no fallbacks, so runs stay comparable ("openai" = OpenAI's standard tier).
+  luna:
+    provider: openrouter
+    model: openai/gpt-6-luna
+    reasoning_effort: medium
+    reasoning_summary: auto
+    provider_routing:
+      order: [openai]
+      allow_fallbacks: false
+
+  # Same model straight from OpenAI (needs OPENAI_API_KEY). Not tested yet.
+  luna-direct:
+    provider: openai_official
+    model: gpt-6-luna
+    reasoning_effort: medium
+    reasoning_summary: auto
+    price:
+      input: 0.10
+      output: 0.50
+      cached_input: 0.01
+      source: "OpenRouter endpoint listing for provider OpenAI (standard tier), 21 Dec 2026; check against OpenAI's own pricing page before use"
+    note: "Model ID gpt-6-luna assumed from OpenRouter's openai/gpt-6-luna; confirm on first run."
+
+  # Claude, through the anthropic SDK (ANTHROPIC_API_KEY or `ant auth login`). Not tested yet.
+  claude-opus-5-5:
+    provider: anthropic
+    model: claude-opus-5-5
+    reasoning_effort: medium
+    thinking_display: summarized
+    price:
+      input: 4.00
+      output: 20.00
+      cached_input: 0.20
+      source: "Anthropic list price for Claude Opus 5.5 (claude-api reference, cached 2026-11-03); check anthropic.com/pricing before use"
+
+  # A free OpenRouter model: no extra adapter, just a model ID ending in ":free".
+  # Listed with tool support on OpenRouter on 21 Dec 2026. Free models are rate-limited.
+  glm-free:
+    provider: openrouter
+    model: z-ai/glm-5.3:free
+    reasoning_effort: medium
+
+  # Local model through Ollama (http://localhost:11434/v1). Cost 0.
+  # qwen2.5:3b is not a thinking model, so no reasoning settings.
+  qwen-local:
+    provider: ollama
+    model: qwen2.5:3b
+
 policy_file: policies/shop_v1.yaml
 
 db:
   backend: sqlite          # sqlite (tests, dry runs) | postgres (main runs)
   sqlite_path: runs/shop.db
 
-limits:
+limits:                    # the same for every model
   max_steps: 20            # tool calls per run
   max_tokens_per_run: 50000
+  max_output_tokens: 16000 # per model call
   api_timeout_s: 60
   api_retries: 3
 

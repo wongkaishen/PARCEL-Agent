@@ -49,8 +49,9 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
     return RunRecord(
         run_id=run_id, scenario_id=scenario.id, group=scenario.group, agent=agent.name,
         repeat=repeat, seed=scenario.seed,
-        provider=None if agent.name == "scripted" else settings.provider,
-        model=None if agent.name == "scripted" else settings.model,
+        provider=usage.provider if usage else None,
+        model=usage.model if usage else None,
+        profile=usage.profile if usage else None,
         settings=settings.model_dump(mode="json"),
         prompt_version=usage.prompt_version if usage else None,
         policy_version=usage.policy_version if usage else None,

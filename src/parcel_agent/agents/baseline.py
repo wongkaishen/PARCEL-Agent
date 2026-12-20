@@ -3,21 +3,23 @@
 No recovery logic, no step tracking, no policy checker. Tool errors (including
 injected faults) go back to the model as plain text, exactly as the wrapper returns them.
 
+Provider-neutral: the model profile picks the adapter (providers/), and every
+model gets the same system prompt, tools and limits.
+
 Each turn:
-1. send the system prompt, the task and the full history (OpenRouter is stateless),
+1. send the system prompt and the full history (stateless on every provider),
 2. log the reply: tokens, cost, provider, reasoning summary,
-3. run each function call through the tool wrapper with its stated reason,
+3. run each tool call through the tool wrapper with its stated reason,
 4. stop when the model answers without a tool call, or a limit is hit.
 """
 
 from __future__ import annotations
 
-import json
 from typing import Any, Optional
 
 from ..models import LLMCallRecord, Scenario, Settings
+from ..providers import Adapter, Caller, Reply, ToolCall, make_adapter
 from ..wrapper import StepLimitReached, ToolResponse, ToolWrapper
-from . import llm
 from .base import AgentUsage
 from .prompt import PROMPT_VERSION, STATED_REASON, agent_tools, load_policy, system_prompt
 
@@ -26,84 +28,87 @@ class BaselineAgent:
     name = "A"
     uses_checker = False
 
-    def __init__(self, client: Any = None, sleep=None, lookup=None):
-        # client=None: a real OpenRouter client is made on first run.
-        # Tests pass a fake client and lookup, so no API call is ever made.
+    def __init__(self, profile: Optional[str] = None, client: Any = None, sleep=None,
+                 adapter_kw: Optional[dict] = None):
+        # profile=None: the settings' main_model. client=None: the adapter makes a real
+        # client on first call. Tests pass a fake client, so no API call is ever made.
+        self.profile_name = profile
         self.client = client
         self.sleep = sleep
-        self.lookup = lookup or llm.lookup_generation
-
-    def after_run(self, usage: AgentUsage, settings: Settings) -> None:
-        """Called by the runner after the timed part: record which provider served each call."""
-        for rec in usage.llm_calls:
-            if not rec.response_id:
-                rec.provider_lookup_error = "no response id"
-                continue
-            try:
-                rec.provider = self.lookup(settings, rec.response_id).get("provider_name")
-            except Exception as e:  # noqa: BLE001 - a failed lookup must not lose the run
-                rec.provider_lookup_error = f"{type(e).__name__}: {e}"
+        self.adapter_kw = adapter_kw or {}
+        self.adapter: Optional[Adapter] = None
 
     def run(self, scenario: Scenario, tools: ToolWrapper, settings: Settings) -> AgentUsage:
-        if self.client is None:
-            self.client = llm.make_client(settings)
-        caller = llm.Caller(self.client, settings, **({"sleep": self.sleep} if self.sleep else {}))
+        name = self.profile_name or settings.main_model
+        profile = settings.profile(name)
+        if self.adapter is None:
+            self.adapter = make_adapter(profile, settings.limits, client=self.client, **self.adapter_kw)
+        caller = Caller(self.adapter, profile, settings.limits,
+                        **({"sleep": self.sleep} if self.sleep else {}))
         policy = load_policy(settings.policy_file)
-        usage = AgentUsage(prompt_version=PROMPT_VERSION, policy_version=policy["version"])
+        usage = AgentUsage(prompt_version=PROMPT_VERSION, policy_version=policy["version"],
+                           provider=profile.provider, model=profile.model, profile=name)
         instructions = system_prompt(scenario, policy)
         tool_defs = agent_tools()
-        history: list[dict] = [{"role": "user", "content": scenario.task}]
+        messages: list[dict] = [{"role": "user", "content": scenario.task}]
         turn = 0
 
         while True:
             turn += 1
-            reply = caller.call(**llm.request_kwargs(settings, instructions, history, tool_defs))
+            reply = caller.call(instructions, messages, tool_defs)
             usage.api_errors = list(caller.errors)
             usage.retry_seconds = round(caller.retry_seconds, 3)
             if reply is None:           # all retries failed: invalid, to be re-done
                 usage.status = "invalid"
                 return usage
 
+            record = self._record(turn, reply)
+            usage.llm_calls.append(record)
             usage.tokens_in += reply.tokens_in
             usage.tokens_out += reply.tokens_out
             usage.cost_usd += reply.cost_usd or 0.0
-            record = LLMCallRecord(
-                turn=turn, response_id=reply.response_id, model=reply.model, provider=reply.provider,
-                tokens_in=reply.tokens_in, tokens_out=reply.tokens_out,
-                reasoning_tokens=reply.reasoning_tokens, cost_usd=reply.cost_usd,
-                reasoning=reply.reasoning, reasoning_type=reply.reasoning_type,
-                message=reply.message or None, seconds=reply.seconds, attempts=reply.attempts)
-            usage.llm_calls.append(record)
-            if reply.message:
-                usage.final_message = reply.message
+            if reply.text:
+                usage.final_message = reply.text
+            messages.append({"role": "assistant", "reply": reply})
 
-            if not reply.function_calls:
+            if not reply.tool_calls:
                 return usage            # the model answered without a tool call: done
             if usage.tokens_in + usage.tokens_out > settings.limits.max_tokens_per_run:
                 usage.status = "token_limit"
                 return usage
 
-            history += [llm.history_item(i) for i in reply.output]
-            for fc in reply.function_calls:
+            for call in reply.tool_calls:
                 try:
-                    resp = self._run_tool(fc, tools, reply)
+                    resp = self._run_tool(call, tools, reply)
                 except StepLimitReached:
                     usage.status = "step_limit"
                     return usage
                 record.tool_steps.append(len(tools.steps))
-                history.append({"type": "function_call_output", "call_id": fc["call_id"],
-                                "output": resp.to_text()})
+                messages.append({"role": "tool", "call": call, "output": resp.to_text(),
+                                 "is_error": not resp.ok})
+
+    def after_run(self, usage: AgentUsage, settings: Settings) -> None:
+        """Called by the runner after the timed part (e.g. OpenRouter provider lookup)."""
+        if self.adapter is not None:
+            self.adapter.after_run(usage.llm_calls)
 
     @staticmethod
-    def _run_tool(fc: dict, tools: ToolWrapper, reply: llm.ModelReply) -> ToolResponse:
-        try:
-            args = json.loads(fc.get("arguments") or "{}")
-        except json.JSONDecodeError:
-            args = None
-        if not isinstance(args, dict):
+    def _record(turn: int, r: Reply) -> LLMCallRecord:
+        return LLMCallRecord(
+            turn=turn, response_id=r.response_id, model=r.model, provider=r.provider,
+            tokens_in=r.tokens_in, tokens_out=r.tokens_out, reasoning_tokens=r.reasoning_tokens,
+            cached_tokens=r.cached_tokens, cost_usd=r.cost_usd, cost_source=r.cost_source,
+            stop_reason=r.stop_reason, reasoning=r.reasoning, reasoning_type=r.reasoning_type,
+            message=r.text or None, seconds=r.seconds, attempts=r.attempts)
+
+    @staticmethod
+    def _run_tool(call: ToolCall, tools: ToolWrapper, reply: Reply) -> ToolResponse:
+        if call.arguments is None:
             # Unreadable arguments still go through the wrapper, which rejects them as
             # invalid, so the step is counted, logged and the error returned to the model.
-            args = {"_unparsed_arguments": fc.get("arguments")}
+            args: dict = {"_unparsed_arguments": call.raw_arguments}
+        else:
+            args = dict(call.arguments)
         reason: Optional[str] = args.pop(STATED_REASON, None)
-        return tools.call(fc["name"], args, stated_reason=reason,
+        return tools.call(call.name, args, stated_reason=reason,
                           reasoning=reply.reasoning, reasoning_type=reply.reasoning_type)

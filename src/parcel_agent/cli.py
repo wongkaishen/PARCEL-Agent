@@ -2,6 +2,7 @@
 
     parcel validate scenarios/shop           check every scenario file
     parcel run scenarios/shop/S01_*.yaml --agent scripted --repeats 1
+    parcel run scenarios/shop --agent A --model qwen-local   # any profile in the settings file
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("paths", nargs="+")
     r.add_argument("--agent", choices=sorted(AGENTS), default="scripted")
     r.add_argument("--repeats", type=int, default=1)
+    r.add_argument("--model", default=None,
+                   help="model profile from the settings file (default: main_model)")
 
     args = ap.parse_args(argv)
     files = _scenario_files(args.paths)
@@ -55,7 +58,10 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = Settings.load(args.settings)
     engine = db.make_engine(settings)
-    agent = AGENTS[args.agent]()
+    if args.model is not None and args.model not in settings.models:
+        print(f"unknown model profile {args.model!r}; choose from {', '.join(sorted(settings.models))}")
+        return 2
+    agent = AGENTS[args.agent](profile=args.model)
     for f in files:
         sc = Scenario.load(f)
         for rep in range(1, args.repeats + 1):
@@ -70,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
                       f"cost ${rec.cost_usd:.6f}"
                       + (f" ({unreported} call(s) with no reported cost)" if unreported else ""))
                 providers = sorted({c.provider or "unknown" for c in rec.llm_calls})
-                print(f"    served by: {', '.join(providers)}")
+                print(f"    profile {rec.profile} ({rec.provider}, {rec.model}); served by: {', '.join(providers)}")
             label = "API ERROR, run invalid" if rec.status == "invalid" else "API error, retried"
             for e in rec.api_errors:
                 print(f"    {label}: {e}")

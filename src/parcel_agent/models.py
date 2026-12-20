@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Strict(BaseModel):
@@ -32,19 +32,49 @@ class Limits(Strict):
     max_tokens_per_run: int = Field(50_000, gt=0)
     api_timeout_s: float = Field(60, gt=0)
     api_retries: int = Field(3, ge=0)
+    max_output_tokens: int = Field(16_000, gt=0, description="Per model call, every provider")
+
+
+class Price(Strict):
+    """USD per 1M tokens, for providers that do not report cost. Must name its source."""
+
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cached_input: Optional[float] = Field(None, ge=0)
+    source: str = Field(min_length=1)
+
+
+class ModelProfile(Strict):
+    provider: Literal["openrouter", "openai_official", "anthropic", "ollama"]
+    model: str
+    reasoning_effort: Optional[str] = None
+    reasoning_summary: Optional[str] = None       # Responses API providers
+    thinking_display: Optional[str] = None        # anthropic: "summarized"
+    provider_routing: Optional[dict[str, Any]] = None   # openrouter "provider" object
+    base_url: Optional[str] = None                # override the adapter's default
+    price: Optional[Price] = None
+    note: Optional[str] = None
 
 
 class Settings(Strict):
-    provider: str = "openrouter"
-    base_url: str = "https://openrouter.ai/api/v1"
-    model: str = "openai/gpt-6-luna"
-    reasoning_effort: str = "medium"
-    reasoning_summary: Optional[str] = "auto"
-    provider_routing: Optional[dict[str, Any]] = None   # OpenRouter "provider" object
+    main_model: str = Field(description="Profile used for the registered results")
+    models: dict[str, ModelProfile]
     policy_file: str = "policies/shop_v1.yaml"
     db: DbSettings = DbSettings()
     limits: Limits = Limits()
     log_dir: str = "runs"
+
+    @model_validator(mode="after")
+    def _main_model_exists(self):
+        if self.main_model not in self.models:
+            raise ValueError(f"main_model {self.main_model!r} is not one of the model profiles")
+        return self
+
+    def profile(self, name: Optional[str] = None) -> ModelProfile:
+        name = name or self.main_model
+        if name not in self.models:
+            raise KeyError(f"unknown model profile {name!r}; choose from {sorted(self.models)}")
+        return self.models[name]
 
     @classmethod
     def load(cls, path: str | Path) -> "Settings":
@@ -146,12 +176,15 @@ class LLMCallRecord(Strict):
     turn: int
     response_id: Optional[str] = None
     model: Optional[str] = None             # model id that answered
-    provider: Optional[str] = None          # OpenRouter provider that served the call (looked up after the run)
+    provider: Optional[str] = None          # who served the call (OpenRouter: looked up after the run)
     provider_lookup_error: Optional[str] = None
     tokens_in: int = 0
     tokens_out: int = 0
     reasoning_tokens: int = 0
-    cost_usd: Optional[float] = None        # OpenRouter's reported cost; None if not reported
+    cached_tokens: int = 0
+    cost_usd: Optional[float] = None        # None if neither reported nor priced
+    cost_source: Literal["reported", "price_table", "local", "none"] = "none"
+    stop_reason: Optional[str] = None
     reasoning: Optional[str] = None
     reasoning_type: Literal["summary", "text", "none"] = "none"
     message: Optional[str] = None           # text the model wrote this turn, if any
@@ -167,8 +200,9 @@ class RunRecord(Strict):
     agent: str
     repeat: int
     seed: int
-    provider: Optional[str] = None
+    provider: Optional[str] = None          # adapter: openrouter | openai_official | anthropic | ollama
     model: Optional[str] = None
+    profile: Optional[str] = None           # model profile name from settings
     settings: dict[str, Any] = {}
     prompt_version: Optional[str] = None
     policy_version: Optional[str] = None

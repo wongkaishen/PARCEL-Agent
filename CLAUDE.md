@@ -26,10 +26,14 @@ Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https:
   - unauthorised action prevention
   - false rejection rate
   - execution overhead
-- LLM access goes through OpenRouter with the OpenAI Python SDK (Responses API). Settings:
-  - `base_url` is `https://openrouter.ai/api/v1`
-  - the key comes from `OPENROUTER_API_KEY` in `.env`
-  - the main model is `openai/gpt-6-luna`
+- LLM access goes through `src/parcel_agent/providers/`: one interface, one adapter per provider.
+  - `openrouter` (main): OpenAI Python SDK, Responses API, `base_url` `https://openrouter.ai/api/v1`, key `OPENROUTER_API_KEY`. Free models use this adapter with a model ID ending in `:free`.
+  - `openai_official`: OpenAI SDK, Responses API, no `base_url`, key `OPENAI_API_KEY`.
+  - `anthropic`: official anthropic SDK, Messages API, manual tool loop, thinking `{type: "adaptive", display: "summarized"}`, no temperature, `tool_choice` auto only; `ANTHROPIC_API_KEY` or `ant auth login`.
+  - `ollama`: local models through Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`), cost 0.
+  - `config/settings.yaml` has named model profiles and a `main_model` (profile `luna` = `openai/gpt-6-luna` via OpenRouter). The registered results use `main_model` only; other profiles are optional extras. Pick one with `parcel run ... --model <profile>`.
+  - Every model gets the same system prompt, tools and limits. Every run logs its profile, provider and model.
+  - Providers that don't report cost are priced from the profile's price table, which must name its source.
 - Logging:
   - Log reasoning summaries and a one-line stated reason per tool call.
   - Log real API errors separately from injected faults.
@@ -59,3 +63,4 @@ Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https:
 - `pytest`
 - `parcel validate scenarios/shop`
 - `parcel run scenarios/shop --agent scripted`
+- `parcel run scenarios/shop --agent A --model <profile>`

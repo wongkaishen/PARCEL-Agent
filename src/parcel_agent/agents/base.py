@@ -22,6 +22,9 @@ class AgentUsage:
     llm_calls: list[LLMCallRecord] = field(default_factory=list)
     prompt_version: Optional[str] = None
     policy_version: Optional[str] = None
+    provider: Optional[str] = None      # adapter used
+    model: Optional[str] = None
+    profile: Optional[str] = None       # model profile name
 
 
 class Agent(Protocol):

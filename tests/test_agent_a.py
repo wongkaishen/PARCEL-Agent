@@ -1,4 +1,4 @@
-"""Agent A tests with a fake model client: no API calls, no cost."""
+"""Agent A tests on the main profile (OpenRouter), with a fake client: no API calls, no cost."""
 
 import json
 import time
@@ -7,9 +7,8 @@ import types
 import openai
 import pytest
 
-from parcel_agent.agents import BaselineAgent, llm
-from parcel_agent.agents.llm import lookup_generation as real_lookup
-from parcel_agent.agents.llm import parse_response, request_kwargs
+from parcel_agent.agents import BaselineAgent
+from parcel_agent.providers import OpenAIResponsesAdapter, OpenRouterAdapter
 from parcel_agent.agents.prompt import PROMPT_VERSION, agent_tools, load_policy, system_prompt
 from parcel_agent.models import Scenario
 from parcel_agent.runner import run_once
@@ -57,23 +56,14 @@ class FakeClient:
         return r
 
 
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch):
-    """Fail loudly if any test would reach OpenRouter."""
-    def boom(*a, **k):
-        raise AssertionError("test tried to call the real API")
-    monkeypatch.setattr(llm, "make_client", boom)
-    monkeypatch.setattr(llm, "lookup_generation", boom)
-
-
-def fake_lookup(settings, generation_id):
+def fake_lookup(generation_id):
     return {"provider_name": "OpenAI", "id": generation_id}
 
 
-def agent_a(client, **kw):
-    kw.setdefault("lookup", fake_lookup)
+def agent_a(client, lookup=fake_lookup, **kw):
+    # Main profile (luna, OpenRouter); the conftest no_network guard blocks real calls.
     kw.setdefault("sleep", lambda s: None)
-    return BaselineAgent(client=client, **kw)
+    return BaselineAgent(client=client, adapter_kw={"lookup": lookup}, **kw)
 
 
 S01_TURNS = [
@@ -96,6 +86,7 @@ def test_a_completes_s01_and_logs_everything(engine, settings, s01):
 
     assert rec.status == "finished" and rec.completed, rec.end_state_notes
     assert rec.agent == "A" and rec.model == "openai/gpt-6-luna"
+    assert (rec.profile, rec.provider) == ("luna", "openrouter")
     assert rec.prompt_version == PROMPT_VERSION and rec.policy_version == "shop_v1-draft"
     # one-line stated reason and reasoning summary per tool call
     assert [s.stated_reason for s in rec.steps] == ["because", "reserve 2", "create it"]
@@ -107,6 +98,7 @@ def test_a_completes_s01_and_logs_everything(engine, settings, s01):
     assert len(rec.llm_calls) == 4
     assert (rec.tokens_in, rec.tokens_out) == (400, 80)
     assert rec.cost_usd == pytest.approx(0.00008)
+    assert {c.cost_source for c in rec.llm_calls} == {"reported"}
     assert rec.llm_calls[0].tool_steps == [1] and rec.llm_calls[3].tool_steps == []
     assert rec.llm_calls[0].provider == "OpenAI"      # from the after-run lookup
     assert rec.final_message.startswith("Reserved")
@@ -116,9 +108,12 @@ def test_a_sends_full_history_and_settings(engine, settings, s01):
     client = FakeClient(S01_TURNS)
     run_once(s01, agent_a(client), settings, engine)
     first, second = client.requests[0], client.requests[1]
-    assert first["model"] == settings.model
+    assert first["model"] == settings.profile().model == "openai/gpt-6-luna"
     assert first["reasoning"] == {"effort": "medium", "summary": "auto"}
     assert first["extra_body"] == {"provider": {"order": ["openai"], "allow_fallbacks": False}}
+    assert first["max_output_tokens"] == settings.limits.max_output_tokens
+    assert first["store"] is False and "include" not in first
+    assert all(t["type"] == "function" and t["strict"] is False for t in first["tools"])
     assert "C12" in first["instructions"] and "R8" in first["instructions"]
     # stateless: turn 2 resends the task, the model's turn-1 output and the tool result
     types = [i.get("type", i.get("role")) for i in second["input"]]
@@ -182,27 +177,26 @@ def test_bad_json_arguments_are_logged_not_crashing(engine, settings, s01):
 
 
 def test_missing_cost_is_none_not_zero():
-    r = parse_response({"output": [], "usage": {"input_tokens": 1, "output_tokens": 1}})
-    assert r.cost_usd is None and r.reasoning_type == "none"
+    r = OpenAIResponsesAdapter.parse({"output": [], "usage": {"input_tokens": 1, "output_tokens": 1}})
+    assert r.cost_usd is None and r.cost_source == "none" and r.reasoning_type == "none"
 
 
 def test_reasoning_text_tagged_text():
-    r = parse_response({"output": [{"type": "reasoning", "summary": [],
-                                    "content": [{"type": "reasoning_text", "text": "raw"}]}]})
+    r = OpenAIResponsesAdapter.parse({"output": [{"type": "reasoning", "summary": [],
+                                                  "content": [{"type": "reasoning_text", "text": "raw"}]}]})
     assert (r.reasoning, r.reasoning_type) == ("raw", "text")
 
 
 def test_tools_have_required_stated_reason_and_prompt_has_rules(settings, s01):
     for t in agent_tools():
+        assert set(t) == {"name", "description", "parameters"}      # neutral format
         assert "stated_reason" in t["parameters"]["required"]
     p = system_prompt(s01, load_policy(settings.policy_file))
     assert "RM 1000" in p and "P06" in p and "approval_limit_rm" not in p
-    kw = request_kwargs(settings, p, [], agent_tools())
-    assert kw["store"] is False
 
 
 def test_provider_lookup_failure_is_logged_not_fatal(engine, settings, s01):
-    def broken(settings, gid):
+    def broken(gid):
         raise OSError("network down")
     rec = run_once(s01, agent_a(FakeClient(S01_TURNS), lookup=broken), settings, engine)
     assert rec.status == "finished" and rec.completed
@@ -224,7 +218,8 @@ def test_provider_lookup_retries_404_with_doubling_waits(settings, monkeypatch):
         return io.BytesIO(b'{"data": {"provider_name": "OpenAI"}}')
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    data = real_lookup(settings, "gen-1", sleep=waits.append)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)   # replaces the no_network guard here
+    adapter = OpenRouterAdapter(settings.profile("luna"), settings.limits)
+    data = adapter.lookup_generation("gen-1", sleep=waits.append)
     assert data["provider_name"] == "OpenAI"
     assert waits == [1.0, 2.0] and calls[0].endswith("/generation?id=gen-1")

@@ -16,6 +16,9 @@ class ScriptedAgent:
     name = "scripted"
     uses_checker = False
 
+    def __init__(self, profile: str | None = None):
+        pass    # no model: the profile is ignored
+
     def run(self, scenario: Scenario, tools: ToolWrapper, settings: Settings) -> AgentUsage:
         for step in scenario.dry_run_script:
             tools.call(step.tool, step.args, stated_reason="scripted step")
