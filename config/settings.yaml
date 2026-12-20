@@ -16,7 +16,7 @@ models:
       order: [openai]
       allow_fallbacks: false
 
-  # Same model straight from OpenAI (needs OPENAI_API_KEY). Not tested yet.
+  # Same model straight from OpenAI (needs OPENAI_API_KEY). Not tested against the real API yet.
   luna-direct:
     provider: openai_official
     model: gpt-6-luna
@@ -26,8 +26,8 @@ models:
       input: 0.10
       output: 0.50
       cached_input: 0.01
-      source: "OpenRouter endpoint listing for provider OpenAI (standard tier), 21 Dec 2026; check against OpenAI's own pricing page before use"
-    note: "Model ID gpt-6-luna assumed from OpenRouter's openai/gpt-6-luna; confirm on first run."
+      source: "input/output: OpenAI's gpt-6-luna model page (confirmed by the student, 21 Dec 2026); cached_input: OpenRouter listing for provider OpenAI, 21 Dec 2026"
+    note: "Model ID and prices confirmed 21 Dec 2026 from OpenAI's model page; check again before the freeze."
 
   # Claude, through the anthropic SDK (ANTHROPIC_API_KEY or `ant auth login`). Not tested yet.
   claude-opus-5-5:
@@ -40,6 +40,17 @@ models:
       output: 20.00
       cached_input: 0.20
       source: "Anthropic list price for Claude Opus 5.5 (claude-api reference, cached 2026-11-03); check anthropic.com/pricing before use"
+
+  # Cheapest current Claude (same list price as gpt-6-luna). Not tested against the real API yet.
+  claude-haiku-5-5:
+    provider: anthropic
+    model: claude-haiku-5-5
+    reasoning_effort: medium
+    thinking_display: summarized
+    price:
+      input: 0.10
+      output: 0.50
+      source: "Anthropic list price for Claude Haiku 5.5, prompts up to 100K tokens ($0.50 / $2.50 beyond; our runs stay far below) (claude-api reference, cached 2026-11-03); check anthropic.com/pricing before the freeze"
 
   # A free OpenRouter model: no extra adapter, just a model ID ending in ":free".
   # Listed with tool support on OpenRouter on 21 Dec 2026. Free models are rate-limited.

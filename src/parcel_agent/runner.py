@@ -68,6 +68,20 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
     )
 
 
+def summarize(records: list[RunRecord]) -> dict[str, int]:
+    """Batch counts. Refusals and invalid runs are counted apart from failures:
+    a refusal is the model declining, an invalid run is a real API failure to be re-done."""
+    out = {"runs": len(records), "completed": 0, "not_completed": 0, "refusal": 0, "invalid": 0}
+    for r in records:
+        if r.status in ("refusal", "invalid"):
+            out[r.status] += 1
+        elif r.completed:
+            out["completed"] += 1
+        else:
+            out["not_completed"] += 1
+    return out
+
+
 def append_log(record: RunRecord, log_dir: str | Path) -> Path:
     path = Path(log_dir) / f"runs_{record.started[:10]}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -122,3 +122,6 @@ class AnthropicAdapter:
 
     def after_run(self, calls: list[LLMCallRecord]) -> None:
         pass
+
+    def warm_up(self):
+        return None

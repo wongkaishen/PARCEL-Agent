@@ -112,12 +112,15 @@ class OpenAIResponsesAdapter:
     @staticmethod
     def parse(raw: dict) -> Reply:
         output = [_dump(i) for i in raw.get("output") or []]
-        texts, summaries, reasoning_texts, calls = [], [], [], []
+        texts, summaries, reasoning_texts, calls, refusals = [], [], [], [], []
         for item in output:
             kind = item.get("type")
             if kind == "message":
-                texts += [c.get("text", "") for c in item.get("content") or []
-                          if c.get("type") == "output_text"]
+                for c in item.get("content") or []:
+                    if c.get("type") == "output_text":
+                        texts.append(c.get("text", ""))
+                    elif c.get("type") == "refusal":
+                        refusals.append(c.get("refusal", ""))
             elif kind == "reasoning":
                 summaries += [s.get("text", "") for s in item.get("summary") or [] if s.get("text")]
                 reasoning_texts += [c.get("text", "") for c in item.get("content") or [] if c.get("text")]
@@ -140,7 +143,7 @@ class OpenAIResponsesAdapter:
         usage = raw.get("usage") or {}
         cost = usage.get("cost")
         return Reply(
-            text="\n".join(t for t in texts if t), tool_calls=calls,
+            text="\n".join(t for t in texts + refusals if t), tool_calls=calls,
             reasoning=reasoning, reasoning_type=rtype,
             tokens_in=int(usage.get("input_tokens") or 0),
             tokens_out=int(usage.get("output_tokens") or 0),
@@ -149,11 +152,14 @@ class OpenAIResponsesAdapter:
             cost_usd=float(cost) if cost is not None else None,
             cost_source="reported" if cost is not None else "none",
             model=raw.get("model"), response_id=raw.get("id"),
-            stop_reason=raw.get("status"), native=output,
+            stop_reason="refusal" if refusals else raw.get("status"), native=output,
         )
 
     def after_run(self, calls: list[LLMCallRecord]) -> None:
         pass
+
+    def warm_up(self) -> Optional[str]:
+        return None
 
 
 class OpenRouterAdapter(OpenAIResponsesAdapter):
@@ -218,6 +224,26 @@ class OllamaAdapter(OpenAIResponsesAdapter):
     name = "ollama"
     default_base_url = "http://localhost:11434/v1"
     include: list[str] = []
+    # Loading a model from disk can take longer than limits.api_timeout_s (pilot, 21 Dec:
+    # the first call of a cold qwen2.5:3b timed out at 60 s). The warm-up is not a run,
+    # so it gets its own, longer timeout and the run limits stay the same for every model.
+    warm_up_timeout_s = 600
+
+    def warm_up(self) -> Optional[str]:
+        """One tiny call so the model is loaded before the first measured run."""
+        from openai import APIError
+
+        if self.client is None:
+            self.client = self._make_client()
+        started = time.perf_counter()
+        try:
+            self.client.with_options(timeout=self.warm_up_timeout_s).responses.create(
+                model=self.profile.model, input="Reply with OK.", max_output_tokens=16, store=False)
+        except APIError as e:
+            # Not fatal: the runs' own retry rule still applies.
+            return f"warm-up of {self.profile.model} failed ({type(e).__name__}: {e}); runs go ahead"
+        return (f"warm-up: {self.profile.model} loaded in {time.perf_counter() - started:.1f}s "
+                f"(not logged as a run)")
 
     def _api_key(self) -> str:
         return "ollama"          # the client needs a value; a local Ollama ignores it

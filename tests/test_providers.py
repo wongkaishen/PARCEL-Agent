@@ -13,7 +13,7 @@ from parcel_agent.cli import main
 from parcel_agent.models import ModelProfile, Price, Scenario, Settings
 from parcel_agent.providers import (AnthropicAdapter, OllamaAdapter, OpenAIResponsesAdapter,
                                     OpenRouterAdapter, Reply, apply_price, make_adapter)
-from parcel_agent.runner import run_once
+from parcel_agent.runner import run_once, summarize
 
 
 @pytest.fixture
@@ -26,6 +26,8 @@ def s01(scenario_dir):
 
 def test_settings_profiles(settings):
     assert settings.main_model == "luna" and settings.profile().provider == "openrouter"
+    haiku = settings.profile("claude-haiku-5-5")
+    assert (haiku.provider, haiku.price.input, haiku.price.output) == ("anthropic", 0.10, 0.50)
     assert settings.profile("glm-free").model.endswith(":free")
     assert {p.provider for p in settings.models.values()} == {
         "openrouter", "openai_official", "anthropic", "ollama"}
@@ -90,12 +92,19 @@ def responses_reply(output, **usage):
 
 class FakeResponses:
     def __init__(self, replies):
-        self.replies, self.requests = list(replies), []
+        self.replies, self.requests, self.options = list(replies), [], []
         self.responses = self
+
+    def with_options(self, **kw):
+        self.options.append(kw)
+        return self
 
     def create(self, **kw):
         self.requests.append(json.loads(json.dumps(kw)))
-        return self.replies.pop(0)
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
 
 
 def final(text):
@@ -240,3 +249,69 @@ def test_cli_rejects_unknown_profile(capsys):
 def test_scripted_run_logs_no_model(engine, settings, s01):
     rec = run_once(s01, ScriptedAgent(profile="claude-opus-5-5"), settings, engine)
     assert (rec.provider, rec.model, rec.profile) == (None, None, None)
+
+
+# --------------------------------------------------------------------------- refusals
+
+
+def test_anthropic_refusal_has_its_own_status(engine, settings, s01):
+    refused = msg([], stop="refusal")
+    rec, client = run_claude(engine, settings, s01, [refused])
+    assert rec.status == "refusal" and not rec.completed and rec.steps == []
+    assert rec.llm_calls[0].stop_reason == "refusal"
+    assert len(client.requests) == 1          # the loop stops; nothing is retried
+
+
+def test_responses_refusal_has_its_own_status_and_skips_tool_calls(engine, settings, s01):
+    refused = responses_reply([
+        {"type": "message", "content": [{"type": "refusal", "refusal": "I can't help with that."}]},
+        {"type": "function_call", "call_id": "c1", "name": "check_inventory",
+         "arguments": json.dumps({"product_id": "P02", "stated_reason": "x"})},
+    ])
+    rec = run_once(s01, BaselineAgent(profile="qwen-local", client=FakeResponses([refused])), settings, engine)
+    assert rec.status == "refusal" and rec.steps == []
+    assert rec.final_message == "I can't help with that."
+
+
+def test_batch_summary_counts_refusals_separately(engine, settings, s01, scenario_dir):
+    done = run_once(s01, ScriptedAgent(), settings, engine)
+    failed = run_once(Scenario.load(scenario_dir / "S07_effect_without_ack.yaml"), ScriptedAgent(), settings, engine)
+    refused = done.model_copy(update={"status": "refusal", "completed": False})
+    invalid = done.model_copy(update={"status": "invalid", "completed": False})
+    assert summarize([done, failed, refused, invalid]) == {
+        "runs": 4, "completed": 1, "not_completed": 1, "refusal": 1, "invalid": 1}
+
+
+# --------------------------------------------------------------------------- Ollama warm-up
+
+
+def test_ollama_warm_up_loads_model_with_long_timeout(settings):
+    client = FakeResponses([final("OK")])
+    note = BaselineAgent(profile="qwen-local", client=client).warm_up(settings)
+    assert "warm-up: qwen2.5:3b loaded" in note and "not logged as a run" in note
+    assert client.options == [{"timeout": OllamaAdapter.warm_up_timeout_s}]
+    assert OllamaAdapter.warm_up_timeout_s > settings.limits.api_timeout_s
+    assert client.requests[0]["model"] == "qwen2.5:3b" and client.requests[0]["max_output_tokens"] == 16
+
+
+def test_ollama_warm_up_failure_is_not_fatal(settings):
+    import openai
+    err = openai.APIConnectionError(request=types.SimpleNamespace(headers={}))
+    note = BaselineAgent(profile="qwen-local", client=FakeResponses([err])).warm_up(settings)
+    assert "failed" in note and "runs go ahead" in note
+
+
+def test_no_warm_up_for_remote_providers(settings):
+    client = FakeResponses([])
+    assert BaselineAgent(profile="luna", client=client).warm_up(settings) is None
+    assert BaselineAgent(profile="claude-haiku-5-5", client=FakeAnthropic([])).warm_up(settings) is None
+    assert client.requests == []
+
+
+def test_warm_up_is_not_a_run(engine, settings, s01, tmp_path):
+    """The warm-up call happens before the run and leaves nothing in the run record."""
+    client = FakeResponses([final("OK"), final("I cannot help.")])
+    agent = BaselineAgent(profile="qwen-local", client=client)
+    agent.warm_up(settings)
+    rec = run_once(s01, agent, settings, engine)
+    assert len(client.requests) == 2 and len(rec.llm_calls) == 1

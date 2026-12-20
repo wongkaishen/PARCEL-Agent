@@ -9,7 +9,7 @@ injects tool failures on purpose, and records how each agent behaves.
 1. Store: done
 2. Wrapper, faults and dry-run agent: done
 3. Agent A: done (multi-provider since 21 Dec)
-4. Pilot of 5 scenarios on A: partly done (S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 out-of-credits and must be re-run)
+4. Pilot of 5 scenarios on A: to be re-run on all 5 scenarios (first attempt: S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 out-of-credits; max_output_tokens was added since)
 5. Agent B: not started
 6. Checker and agent C: not started
 7. All ~20 scenarios x 3 agents x 5 repeats: not started
@@ -47,10 +47,18 @@ the same system prompt, tools and limits, and every run logs its profile, provid
 | `openrouter` with a `:free` model ID | same adapter | `OPENROUTER_API_KEY` | reported (0) |
 | `openai_official` | OpenAI SDK, Responses API | `OPENAI_API_KEY` | profile price table |
 | `anthropic` | anthropic SDK, Messages API, adaptive thinking (summarized) | `ANTHROPIC_API_KEY` or `ant auth login` | profile price table |
-| `ollama` | OpenAI SDK, Responses API, http://localhost:11434/v1 | none | 0 |
+| `ollama` | OpenAI SDK, Responses API, http://localhost:11434/v1; automatic warm-up call before a batch (not logged as a run) | none | 0 |
 
-A price table must name its source. Tested against a real API so far: `openrouter` (luna)
-and `ollama` (qwen2.5:3b). `luna-direct` and `claude-opus-5-5` are tested only with fake clients.
+Profiles: `luna` (main), `luna-direct`, `claude-opus-5-5`, `claude-haiku-5-5`, `glm-free`, `qwen-local`.
+A price table must name its source; check prices again before the freeze. Tested against a real
+API so far: `openrouter` (luna) and `ollama` (qwen2.5:3b). `luna-direct` and the Claude profiles
+are tested only with fake clients.
+
+## Run statuses
+
+`finished`, `step_limit`, `token_limit` (both count as not completed), `refusal` (the model
+declined; counted separately) and `invalid` (all retries of a real API error failed; re-done).
+`parcel run` ends with a batch line that counts completed, not completed, refusals and invalid runs.
 
 ## TODO
 

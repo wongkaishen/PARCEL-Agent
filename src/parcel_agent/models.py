@@ -206,7 +206,8 @@ class RunRecord(Strict):
     settings: dict[str, Any] = {}
     prompt_version: Optional[str] = None
     policy_version: Optional[str] = None
-    status: Literal["finished", "step_limit", "token_limit", "invalid", "error"]
+    # refusal: the model declined (safety refusal). Kept apart from failures and counted separately.
+    status: Literal["finished", "step_limit", "token_limit", "refusal", "invalid", "error"]
     completed: bool
     end_state_notes: list[str] = []
     steps: list[StepRecord] = []

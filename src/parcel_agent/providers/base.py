@@ -64,6 +64,10 @@ class Adapter(Protocol):
         """Called after the timed part of a run (e.g. to look up the serving provider)."""
         ...
 
+    def warm_up(self) -> Optional[str]:
+        """Called once before a batch; not a run and not logged as one. Returns a note or None."""
+        ...
+
 
 def apply_price(reply: Reply, profile: ModelProfile) -> None:
     """Cost from the profile's price table, for providers that do not report cost."""

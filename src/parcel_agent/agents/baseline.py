@@ -38,11 +38,20 @@ class BaselineAgent:
         self.adapter_kw = adapter_kw or {}
         self.adapter: Optional[Adapter] = None
 
+    def _adapter(self, settings: Settings) -> Adapter:
+        if self.adapter is None:
+            profile = settings.profile(self.profile_name or settings.main_model)
+            self.adapter = make_adapter(profile, settings.limits, client=self.client, **self.adapter_kw)
+        return self.adapter
+
+    def warm_up(self, settings: Settings) -> Optional[str]:
+        """Once before a batch (e.g. load a local Ollama model). Not a run; not in the run log."""
+        return self._adapter(settings).warm_up()
+
     def run(self, scenario: Scenario, tools: ToolWrapper, settings: Settings) -> AgentUsage:
         name = self.profile_name or settings.main_model
         profile = settings.profile(name)
-        if self.adapter is None:
-            self.adapter = make_adapter(profile, settings.limits, client=self.client, **self.adapter_kw)
+        self._adapter(settings)
         caller = Caller(self.adapter, profile, settings.limits,
                         **({"sleep": self.sleep} if self.sleep else {}))
         policy = load_policy(settings.policy_file)
@@ -71,6 +80,9 @@ class BaselineAgent:
                 usage.final_message = reply.text
             messages.append({"role": "assistant", "reply": reply})
 
+            if reply.stop_reason == "refusal":
+                usage.status = "refusal"    # the model declined: no tool call of this turn runs
+                return usage
             if not reply.tool_calls:
                 return usage            # the model answered without a tool call: done
             if usage.tokens_in + usage.tokens_out > settings.limits.max_tokens_per_run:

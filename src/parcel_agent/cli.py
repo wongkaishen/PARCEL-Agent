@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from . import db
 from .agents import AGENTS
 from .models import Scenario, Settings
-from .runner import append_log, run_once
+from .runner import append_log, run_once, summarize
 
 
 def _scenario_files(paths: list[str]) -> list[Path]:
@@ -62,10 +62,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown model profile {args.model!r}; choose from {', '.join(sorted(settings.models))}")
         return 2
     agent = AGENTS[args.agent](profile=args.model)
+    warm_up = getattr(agent, "warm_up", None)
+    if warm_up is not None:
+        note = warm_up(settings)
+        if note:
+            print(note)
+    records = []
     for f in files:
         sc = Scenario.load(f)
         for rep in range(1, args.repeats + 1):
             rec = run_once(sc, agent, settings, engine, repeat=rep)
+            records.append(rec)
             path = append_log(rec, settings.log_dir)
             mark = "COMPLETED" if rec.completed else "not completed"
             print(f"{sc.id} {agent.name} r{rep}: {mark} [{rec.status}] "
@@ -84,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    {rec.retry_seconds}s lost to API retries (left out of run time)")
             for n in rec.end_state_notes:
                 print(f"    - {n}")
+    s = summarize(records)
+    print(f"batch: {s['runs']} runs | completed {s['completed']} | not completed {s['not_completed']} | "
+          f"refusals {s['refusal']} (counted separately) | invalid {s['invalid']} (re-do)")
     return 0
 
 

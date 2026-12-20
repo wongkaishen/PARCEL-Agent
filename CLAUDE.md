@@ -31,6 +31,8 @@ Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https:
   - `openai_official`: OpenAI SDK, Responses API, no `base_url`, key `OPENAI_API_KEY`.
   - `anthropic`: official anthropic SDK, Messages API, manual tool loop, thinking `{type: "adaptive", display: "summarized"}`, no temperature, `tool_choice` auto only; `ANTHROPIC_API_KEY` or `ant auth login`.
   - `ollama`: local models through Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`), cost 0.
+    - Before an Ollama batch, one automatic warm-up call loads the model (own longer timeout). It is not a run and is not logged as one.
+  - No refusal fallback to another model (Claude's server-side `fallbacks` stays off): a run uses one model only.
   - `config/settings.yaml` has named model profiles and a `main_model` (profile `luna` = `openai/gpt-6-luna` via OpenRouter). The registered results use `main_model` only; other profiles are optional extras. Pick one with `parcel run ... --model <profile>`.
   - Every model gets the same system prompt, tools and limits. Every run logs its profile, provider and model.
   - Providers that don't report cost are priced from the profile's price table, which must name its source.
@@ -40,6 +42,7 @@ Final-year-project benchmark (MMU, FYP01-SE-T2630-1379). Full build plan: https:
     - Retry each failed API call up to `api_retries`. If a retry succeeds, the run stays valid and the retry is logged.
     - Time lost to failed attempts and retry waits is left out of execution overhead.
     - Only when all retries fail is the run marked invalid and re-done.
+  - A model refusal (Claude `stop_reason: "refusal"`, or a Responses API refusal) ends the run with status `refusal`. Refusals are counted separately in results, apart from completed and not-completed runs.
   - After each run, outside the timed part, look up which OpenRouter provider served each call and store it in the run log.
 - Databases:
   - SQLite for tests and dry runs.
