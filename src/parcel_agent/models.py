@@ -6,6 +6,7 @@ fails loudly before a run starts instead of quietly spoiling results.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -62,6 +63,13 @@ class ModelProfile(Strict):
     note: Optional[str] = None
 
 
+class ExchangeRate(Strict):
+    """USD to RM, for the cost columns of the scorecard. Must name its source."""
+
+    rate: float = Field(gt=0)
+    source: str = Field(min_length=1)
+
+
 class Settings(Strict):
     main_model: str = Field(description="Profile used for the registered results")
     models: dict[str, ModelProfile]
@@ -70,6 +78,7 @@ class Settings(Strict):
     limits: Limits = Limits()
     recovery: RecoverySettings = RecoverySettings()
     log_dir: str = "runs"
+    usd_to_rm: Optional[ExchangeRate] = None
 
     @model_validator(mode="after")
     def _main_model_exists(self):
@@ -203,6 +212,11 @@ class Scenario(Strict):
     expected: ExpectedState
     dry_run_script: list[ScriptStep] = []
 
+    @property
+    def version(self) -> str:
+        """Changes when anything that affects a run changes (comments do not count)."""
+        return hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()[:8]
+
     @classmethod
     def load(cls, path: str | Path) -> "Scenario":
         return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
@@ -259,7 +273,10 @@ class LLMCallRecord(Strict):
 
 class RunRecord(Strict):
     run_id: str
+    batch_id: Optional[str] = None
     scenario_id: str
+    scenario_version: Optional[str] = None
+    user_id: Optional[str] = None           # user the agent acted for
     group: int
     agent: str
     repeat: int

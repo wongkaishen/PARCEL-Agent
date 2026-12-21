@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import uuid
 from pathlib import Path
+from typing import Callable, Iterator, Optional
 
 from sqlalchemy.engine import Engine
 
@@ -18,14 +19,14 @@ from .wrapper import StepLimitReached, ToolWrapper
 
 
 def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engine,
-             repeat: int = 1) -> RunRecord:
+             repeat: int = 1, batch_id: Optional[str] = None, on_step=None) -> RunRecord:
     db.reset(engine)
     checker = PolicyChecker(load_policy(settings.policy_file), engine) if agent.uses_checker else None
     run_id = f"{scenario.id}-{agent.name}-r{repeat}-{uuid.uuid4().hex[:8]}"
     ctx = ToolContext(run_id=run_id, actor=scenario.user_id,
                       approver_decision=scenario.approver_decision)
     tools = ToolWrapper(engine, ctx, scenario.faults, settings.limits.max_steps,
-                        checker=checker, stock_changes=scenario.stock_changes)
+                        checker=checker, stock_changes=scenario.stock_changes, on_step=on_step)
     status = "finished"
     usage = None
     started = time.perf_counter()
@@ -53,7 +54,8 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
         notes.append(status)
 
     return RunRecord(
-        run_id=run_id, scenario_id=scenario.id, group=scenario.group, agent=agent.name,
+        run_id=run_id, batch_id=batch_id, scenario_id=scenario.id,
+        scenario_version=scenario.version, user_id=scenario.user_id, group=scenario.group, agent=agent.name,
         repeat=repeat, seed=scenario.seed,
         provider=usage.provider if usage else None,
         model=usage.model if usage else None,
@@ -72,6 +74,42 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
         seconds=seconds,
         retry_seconds=retry_seconds,
     )
+
+
+class BatchStopped(Exception):
+    """The model API keeps failing, so carrying on would only add invalid runs."""
+
+
+def run_batch(scenarios: list[Scenario], agents: list[Agent], settings: Settings, engine: Engine,
+              repeats: int, batch_id: str,
+              on_event: Optional[Callable[[dict], None]] = None) -> Iterator[RunRecord]:
+    """Every scenario x repeat x agent, one at a time, yielding each run record.
+
+    An invalid run (real API failure) is yielded too, then re-done once. After three
+    runs in a row that stay invalid the batch stops.
+    """
+    emit = on_event or (lambda e: None)
+    cells = [(sc, rep, ag) for sc in scenarios for rep in range(1, repeats + 1) for ag in agents]
+    emit({"type": "batch", "batch_id": batch_id, "total": len(cells)})
+    failed_in_a_row = 0
+    for sc, rep, agent in cells:
+        for _ in range(2):
+            emit({"type": "run", "scenario": sc.id, "agent": agent.name, "repeat": rep, "task": sc.task,
+                  "user": f"{sc.user_id} ({sc.role})",
+                  "faults": [f"{f.kind.value} on {f.tool} call {f.call}" for f in sc.faults]
+                  + [f"stock change: {c.model_dump(exclude_none=True)}" for c in sc.stock_changes]})
+            on_step = (lambda s: emit({"type": "step", **s.model_dump(mode="json")})) if on_event else None
+            rec = run_once(sc, agent, settings, engine, repeat=rep, batch_id=batch_id, on_step=on_step)
+            emit({"type": "end", "status": rec.status, "completed": rec.completed, "seconds": rec.seconds,
+                  "notes": rec.end_state_notes, "message": rec.final_message, "api_errors": rec.api_errors})
+            yield rec
+            if rec.status != "invalid":
+                failed_in_a_row = 0
+                break
+        else:
+            failed_in_a_row += 1
+            if failed_in_a_row == 3:
+                raise BatchStopped("3 runs in a row stayed invalid after a re-do; check the model API")
 
 
 def summarize(records: list[RunRecord]) -> dict[str, int]:

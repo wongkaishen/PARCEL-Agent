@@ -75,7 +75,8 @@ class ToolResponse:
 class ToolWrapper:
     def __init__(self, engine: Engine, ctx: ToolContext, faults: list[FaultSpec],
                  max_steps: int, checker: Optional[Checker] = None,
-                 stock_changes: list[StockChange] = ()):
+                 stock_changes: list[StockChange] = (),
+                 on_step: Optional[Callable[[StepRecord], None]] = None):
         self.engine = engine
         self.ctx = ctx
         self.faults = FaultController(faults)
@@ -83,6 +84,7 @@ class ToolWrapper:
         self.checker = checker
         self.calls_per_tool: Counter[str] = Counter()
         self.steps: list[StepRecord] = []
+        self.on_step = on_step          # live trace only
         self.pending_changes = list(stock_changes)
         self.applied_changes: list[dict[str, Any]] = []
 
@@ -104,6 +106,8 @@ class ToolWrapper:
             self.steps.append(step)
             if to_ledger:
                 self._write_ledger(step)
+            if self.on_step is not None:
+                self.on_step(step)
             return resp
 
         spec = TOOLS.get(tool)

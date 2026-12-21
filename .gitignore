@@ -5,6 +5,6 @@ __pycache__/
 venv/
 *.egg-info/
 .pytest_cache/
-runs/*.jsonl
-runs/*.db
+runs/*
+!runs/.gitkeep
 *.db

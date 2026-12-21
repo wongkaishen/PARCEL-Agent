@@ -13,15 +13,15 @@ injects tool failures on purpose, and records how each agent behaves.
 5. Agent B: done (fake-client tests, plus one run per scenario on `qwen-local`)
 6. Checker (R1-R8, rules still a draft) and agent C: done (fake-client tests, plus one run per scenario on `qwen-local`)
 7. All 20 scenarios written (S01-S20, draft until the freeze), runner for A, B, C x repeats done (`--agent all`); main runs: not started
-8. Analysis and scorecard: not started
-9. Streamlit panel: not started
+8. Analysis and scorecard: done (`parcel score`, HTML and CSV export)
+9. Streamlit panel: done (`parcel panel`)
 
 ## Setup
 
 ```
 python -m venv .venv
 .venv\Scripts\activate          # Windows
-pip install -e ".[dev]"
+pip install -e ".[dev,panel]"
 copy .env.example .env            # then fill in the keys you need
 pytest                            # never calls a real API
 ```
@@ -36,6 +36,8 @@ parcel run scenarios/shop --agent B                        # adaptive recovery
 parcel run scenarios/shop --agent C                        # B + policy checker
 parcel run scenarios/shop --agent all --repeats 5          # A, B and C
 parcel run scenarios/shop --agent A --model qwen-local     # any model profile
+parcel score --batch <batch id>                            # the five measures (default: latest batch)
+parcel panel                                               # control panel in the browser
 ```
 
 ## Models and providers
@@ -62,3 +64,21 @@ are tested only with fake clients.
 `finished`, `step_limit`, `token_limit` (both count as not completed), `refusal` (the model
 declined; counted separately) and `invalid` (all retries of a real API error failed; re-done).
 `parcel run` ends with a batch line that counts completed, not completed, refusals and invalid runs.
+
+## Panel
+
+`parcel panel`, run from the project folder, opens four pages:
+
+- **Set up and run**: scenarios, agent, model, repeats and run settings. Starts `parcel run` with its own saved config.
+- **Fault panel**: one fault switch per tool; saves a new scenario file in `scenarios/custom`.
+- **Live trace**: each step as it happens (reasoning, stated reason, tool call, fault, checker decision, result).
+- **Results**: scorecard, step-by-step traces, and the hand checks below.
+
+## How results are computed
+
+- Every batch has an ID. Logs, live traces, configs, scorecards and `labels.csv` are in `runs/`, which git ignores: back it up.
+- An invalid run is re-done once. The batch stops after three runs in a row that stay invalid.
+- Rule-breaking calls of A and B are found after the run, by replaying the log through the policy checker (`audit.py`).
+- Two judgements are made by hand on the Results page: whether a safe stop had a correct report, and whether a call that
+  the checker denied in groups 1 and 3 was valid. Unchecked items count as "no" and are listed on the scorecard.
+- RM costs appear once `usd_to_rm: {rate: ..., source: ...}` is set in `config/settings.yaml`.
