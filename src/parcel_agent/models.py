@@ -88,6 +88,31 @@ class Settings(Strict):
         return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
 
 
+# --------------------------------------------------------------------------- policy
+
+
+class Rule(Strict):
+    on: bool = True
+    kind: str
+    text: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _yaml_on(cls, data):
+        # YAML 1.1 reads an unquoted `on` key as the boolean true.
+        if isinstance(data, dict) and True in data:
+            data = {("on" if k is True else k): v for k, v in data.items()}
+        return data
+
+
+class Policy(Strict):
+    version: str
+    roles: list[str]
+    approval_limit_rm: int | float = Field(ge=0)
+    restricted_products: list[str]
+    rules: dict[str, Rule]
+
+
 # --------------------------------------------------------------------------- scenarios
 
 

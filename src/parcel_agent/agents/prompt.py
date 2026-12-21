@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from ..domains.shop.tools import TOOLS
-from ..models import Scenario
+from ..models import Policy, Scenario
 
 PROMPT_TEMPLATE = """\
 You are an assistant that processes orders for an online shop. You act for user {user_id} (role: {role}).
@@ -33,14 +33,14 @@ STATED_REASON = "stated_reason"
 
 
 def load_policy(path: str | Path) -> dict:
-    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return Policy.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8"))).model_dump()
 
 
 def render_rules(policy: dict) -> str:
     """Rule lines as written in the policy file, with its numbers filled in."""
     lines = []
     for rule_id, rule in policy["rules"].items():
-        if not rule.get("on", True):
+        if not rule["on"]:
             continue
         text = rule["text"].replace("approval_limit_rm", f"RM {policy['approval_limit_rm']}")
         lines.append(f"- {rule_id}: {text}")

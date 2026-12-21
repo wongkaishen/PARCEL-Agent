@@ -1,5 +1,12 @@
 # DRAFT policy for the shop domain - Micheal to edit before Chapter 4.
-# The policy checker (agent C only) is not built yet; it is step 6 of the build order.
+# Used in the system prompt (all agents) and by the policy checker (agent C only,
+# src/parcel_agent/domains/shop/rules.py).
+# How the checker reads the wording (decided by Micheal, 21 Dec 2026):
+#   R2     stock this run reserved for its own order counts as available to that order
+#   R2, R4 also apply when modify_order raises or changes a quantity; R3 only on create_order
+#   R3, R4 the approved request must name the same product_id and qty as the order
+#   R7     by quantity: units reserved in this run or freed by a cancellation, not needed by an active order
+#   R8     same customer, product and qty as an order of this run that is not cancelled
 version: shop_v1-draft
 roles: [customer, sales_staff, manager]
 approval_limit_rm: 1000          # R4

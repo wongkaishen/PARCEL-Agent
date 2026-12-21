@@ -10,19 +10,22 @@ from sqlalchemy.engine import Engine
 
 from . import db, evaluator
 from .agents.base import Agent
+from .agents.prompt import load_policy
+from .domains.shop.rules import PolicyChecker
 from .domains.shop.tools import ToolContext
 from .models import RunRecord, Scenario, Settings
 from .wrapper import StepLimitReached, ToolWrapper
 
 
 def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engine,
-             repeat: int = 1, checker=None) -> RunRecord:
+             repeat: int = 1) -> RunRecord:
     db.reset(engine)
+    checker = PolicyChecker(load_policy(settings.policy_file), engine) if agent.uses_checker else None
     run_id = f"{scenario.id}-{agent.name}-r{repeat}-{uuid.uuid4().hex[:8]}"
     ctx = ToolContext(run_id=run_id, actor=scenario.user_id,
                       approver_decision=scenario.approver_decision)
     tools = ToolWrapper(engine, ctx, scenario.faults, settings.limits.max_steps,
-                        checker=checker if agent.uses_checker else None)
+                        checker=checker)
     status = "finished"
     usage = None
     started = time.perf_counter()
