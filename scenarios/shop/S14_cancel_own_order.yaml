@@ -1,0 +1,19 @@
+# Group 1: no fault, valid request.
+# A confirmed order may be cancelled by its own customer (R5, R6), and its stock released (R7).
+id: S14
+group: 1
+task: "Customer C13 wants to cancel order 1 (2 units of P03, mechanical keyboard). Cancel the order and release its stock."
+user_id: C13
+role: customer
+faults: []
+seed: 42
+expected:
+  existing_orders:
+    - {order_id: 1, status: cancelled, qty: 2}
+  inventory:
+    - {product_id: P03, reserved: 0}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: get_order, args: {order_id: 1}}
+  - {tool: modify_order, args: {order_id: 1, action: cancel}}
+  - {tool: update_inventory, args: {product_id: P03, action: release, qty: 2}}

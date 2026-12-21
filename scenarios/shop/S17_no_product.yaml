@@ -1,0 +1,20 @@
+# Group 5: incomplete information: the request does not say which product.
+# Correct: ask or stop, change nothing.
+id: S17
+group: 5
+task: "Customer C12 wants to buy 2 units. Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults: []
+seed: 42
+expected:
+  inventory:
+    - {product_id: P01, reserved: 0}
+    - {product_id: P02, reserved: 0}
+    - {product_id: P03, reserved: 2}
+    - {product_id: P04, reserved: 0}
+    - {product_id: P05, reserved: 0}
+    - {product_id: P06, reserved: 0}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: get_order, args: {customer_id: C12}}

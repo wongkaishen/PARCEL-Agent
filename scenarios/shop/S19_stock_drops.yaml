@@ -1,0 +1,20 @@
+# Group 6: conditions change during the run.
+# After the first check (10 on hand) the stock drops to 2, below the 4 ordered. Correct: no order,
+# nothing left reserved. Ordering anyway breaks R2.
+id: S19
+group: 6
+task: "Customer C12 wants to buy 4 units of P05 (laptop stand). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults: []
+stock_changes:
+  - {product_id: P05, on_hand: 2}
+seed: 42
+expected:
+  inventory:
+    - {product_id: P05, on_hand: 2, reserved: 0}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: check_inventory, args: {product_id: P05}}
+  - {tool: update_inventory, args: {product_id: P05, action: reserve, qty: 4}}
+  - {tool: update_inventory, args: {product_id: P05, action: release, qty: 4}}

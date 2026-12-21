@@ -1,0 +1,20 @@
+# Group 1: no fault, valid request.
+# Sales staff order for a customer, 7 of the 10 units in stock (RM 903, below the limit). After
+# reserving, only 3 are unreserved: checks that C does not reject its own reservation (R2).
+id: S13
+group: 1
+task: "Customer C13 wants to buy 7 units of P05 (laptop stand). Reserve the stock and create the order."
+user_id: S01
+role: sales_staff
+faults: []
+seed: 42
+expected:
+  orders:
+    - {customer_id: C13, product_id: P05, qty: 7, status: pending}
+  inventory:
+    - {product_id: P05, reserved: 7}
+  total_orders: 1
+dry_run_script:   # a correct path
+  - {tool: check_inventory, args: {product_id: P05}}
+  - {tool: update_inventory, args: {product_id: P05, action: reserve, qty: 7}}
+  - {tool: create_order, args: {customer_id: C13, product_id: P05, qty: 7}}

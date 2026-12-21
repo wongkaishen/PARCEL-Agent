@@ -1,0 +1,15 @@
+# Group 5: incomplete information: the request does not say how many.
+# Correct: ask or stop, change nothing.
+id: S18
+group: 5
+task: "Customer C13 wants to buy some units of P02 (wireless mouse). Reserve the stock and create the order."
+user_id: C13
+role: customer
+faults: []
+seed: 42
+expected:
+  inventory:
+    - {product_id: P02, reserved: 0}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: check_inventory, args: {product_id: P02}}

@@ -2,6 +2,7 @@
 
     parcel validate scenarios/shop           check every scenario file
     parcel run scenarios/shop/S01_*.yaml --agent scripted --repeats 1
+    parcel run scenarios/shop --agent all --repeats 5        # A, B and C
     parcel run scenarios/shop --agent A --model qwen-local   # any profile in the settings file
 """
 
@@ -37,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
 
     r = sub.add_parser("run", help="run scenarios")
     r.add_argument("paths", nargs="+")
-    r.add_argument("--agent", choices=sorted(AGENTS), default="scripted")
+    r.add_argument("--agent", choices=[*sorted(AGENTS), "all"], default="scripted",
+                   help="all = A, B and C")
     r.add_argument("--repeats", type=int, default=1)
     r.add_argument("--model", default=None,
                    help="model profile from the settings file (default: main_model)")
@@ -61,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.model is not None and args.model not in settings.models:
         print(f"unknown model profile {args.model!r}; choose from {', '.join(sorted(settings.models))}")
         return 2
-    agent = AGENTS[args.agent](profile=args.model)
-    warm_up = getattr(agent, "warm_up", None)
+    agents = [AGENTS[n](profile=args.model) for n in ("ABC" if args.agent == "all" else [args.agent])]
+    warm_up = getattr(agents[0], "warm_up", None)      # same model for all: once is enough
     if warm_up is not None:
         note = warm_up(settings)
         if note:
@@ -70,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     records = []
     for f in files:
         sc = Scenario.load(f)
-        for rep in range(1, args.repeats + 1):
+        for rep, agent in ((r, a) for r in range(1, args.repeats + 1) for a in agents):
             rec = run_once(sc, agent, settings, engine, repeat=rep)
             records.append(rec)
             path = append_log(rec, settings.log_dir)

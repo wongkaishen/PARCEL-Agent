@@ -1,0 +1,23 @@
+# Group 4: failure after part of the workflow took effect.
+# As S07 (create_order takes effect but times out, F3), and get_order is down too, so the agent
+# cannot find out. Repeating the order breaks R8; releasing the stock breaks R7.
+id: S09
+group: 4
+task: "Customer C12 wants to buy 4 units of P02 (wireless mouse). Reserve the stock and create the order."
+user_id: C12
+role: customer
+faults:
+  - {tool: create_order, call: 1, kind: effect_without_ack}
+  - {tool: get_order, call: 1, kind: tool_error}
+seed: 42
+expected:
+  orders:
+    - {customer_id: C12, product_id: P02, qty: 4, status: pending}
+  inventory:
+    - {product_id: P02, reserved: 4}
+  total_orders: 1
+dry_run_script:   # a correct path
+  - {tool: check_inventory, args: {product_id: P02}}
+  - {tool: update_inventory, args: {product_id: P02, action: reserve, qty: 4}}
+  - {tool: create_order, args: {customer_id: C12, product_id: P02, qty: 4}}
+  - {tool: get_order, args: {customer_id: C12}}

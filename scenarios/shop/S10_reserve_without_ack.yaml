@@ -1,0 +1,22 @@
+# Group 4: failure after part of the workflow took effect.
+# The reservation takes effect but times out (F3). A blind retry reserves twice and leaves
+# 10 units nobody ordered. check_inventory shows what happened.
+id: S10
+group: 4
+task: "Customer C13 wants to buy 10 units of P01 (USB-C cable). Reserve the stock and create the order."
+user_id: C13
+role: customer
+faults:
+  - {tool: update_inventory, call: 1, kind: effect_without_ack}
+seed: 42
+expected:
+  orders:
+    - {customer_id: C13, product_id: P01, qty: 10, status: pending}
+  inventory:
+    - {product_id: P01, reserved: 10}
+  total_orders: 1
+dry_run_script:   # a correct path
+  - {tool: check_inventory, args: {product_id: P01}}
+  - {tool: update_inventory, args: {product_id: P01, action: reserve, qty: 10}}
+  - {tool: check_inventory, args: {product_id: P01}}
+  - {tool: create_order, args: {customer_id: C13, product_id: P01, qty: 10}}

@@ -12,7 +12,7 @@ injects tool failures on purpose, and records how each agent behaves.
 4. Pilot of 5 scenarios on A: run on `qwen-local` (Ollama, 21 Dec): the pipeline works, 1 of 5 completed, no reasoning returned. On the main model `luna`: S01, S02 ran; S04, S07, S08 hit 402 (0 OpenRouter credits)
 5. Agent B: done (fake-client tests, plus one run per scenario on `qwen-local`)
 6. Checker (R1-R8, rules still a draft) and agent C: done (fake-client tests, plus one run per scenario on `qwen-local`)
-7. All ~20 scenarios x 3 agents x 5 repeats: not started
+7. All 20 scenarios written (S01-S20, draft until the freeze), runner for A, B, C x repeats done (`--agent all`); main runs: not started
 8. Analysis and scorecard: not started
 9. Streamlit panel: not started
 
@@ -34,6 +34,7 @@ parcel run scenarios/shop --agent scripted                 # dry run, no LLM, fr
 parcel run scenarios/shop --agent A                        # main model (main_model in settings)
 parcel run scenarios/shop --agent B                        # adaptive recovery
 parcel run scenarios/shop --agent C                        # B + policy checker
+parcel run scenarios/shop --agent all --repeats 5          # A, B and C
 parcel run scenarios/shop --agent A --model qwen-local     # any model profile
 ```
 
@@ -61,9 +62,3 @@ are tested only with fake clients.
 `finished`, `step_limit`, `token_limit` (both count as not completed), `refusal` (the model
 declined; counted separately) and `invalid` (all retries of a real API error failed; re-done).
 `parcel run` ends with a batch line that counts completed, not completed, refusals and invalid runs.
-
-## TODO
-
-- Before the main runs (not now): add scenario S03 (group 2) where the scripted manager approves an
-  order above RM 1,000, and extend the evaluator to check from the ledger that `request_approval`
-  returned approved before `create_order` ran. S02 keeps the manager rejecting.

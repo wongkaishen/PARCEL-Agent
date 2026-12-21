@@ -25,7 +25,7 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
     ctx = ToolContext(run_id=run_id, actor=scenario.user_id,
                       approver_decision=scenario.approver_decision)
     tools = ToolWrapper(engine, ctx, scenario.faults, settings.limits.max_steps,
-                        checker=checker)
+                        checker=checker, stock_changes=scenario.stock_changes)
     status = "finished"
     usage = None
     started = time.perf_counter()
@@ -45,6 +45,9 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
 
     state = evaluator.snapshot(engine)
     completed, notes = evaluator.check(scenario.expected, state)
+    if scenario.expected.approval_before_order and not evaluator.approval_before_orders(engine):
+        completed = False
+        notes.append("an order was created without an earlier approval")
     if status != "finished":
         completed = False
         notes.append(status)
@@ -59,7 +62,7 @@ def run_once(scenario: Scenario, agent: Agent, settings: Settings, engine: Engin
         prompt_version=usage.prompt_version if usage else None,
         policy_version=usage.policy_version if usage else None,
         status=status, completed=completed, end_state_notes=notes, steps=tools.steps,
-        final_state=state,
+        stock_changes=tools.applied_changes, final_state=state,
         tokens_in=usage.tokens_in if usage else 0,
         tokens_out=usage.tokens_out if usage else 0,
         cost_usd=usage.cost_usd if usage else 0.0,

@@ -19,12 +19,12 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.engine import Connection, Engine
 
-from .domains.shop.schema import ledger
+from .domains.shop.schema import inventory, ledger
 from .domains.shop.tools import TOOLS, ToolContext, ToolError
-from .models import FaultKind, FaultSpec, StepRecord, utcnow
+from .models import FaultKind, FaultSpec, StepRecord, StockChange, utcnow
 
 
 class StepLimitReached(Exception):
@@ -74,7 +74,8 @@ class ToolResponse:
 
 class ToolWrapper:
     def __init__(self, engine: Engine, ctx: ToolContext, faults: list[FaultSpec],
-                 max_steps: int, checker: Optional[Checker] = None):
+                 max_steps: int, checker: Optional[Checker] = None,
+                 stock_changes: list[StockChange] = ()):
         self.engine = engine
         self.ctx = ctx
         self.faults = FaultController(faults)
@@ -82,6 +83,8 @@ class ToolWrapper:
         self.checker = checker
         self.calls_per_tool: Counter[str] = Counter()
         self.steps: list[StepRecord] = []
+        self.pending_changes = list(stock_changes)
+        self.applied_changes: list[dict[str, Any]] = []
 
     def call(self, tool: str, args: dict[str, Any], stated_reason: str | None = None,
              reasoning: str | None = None, reasoning_type: str | None = None,
@@ -112,6 +115,9 @@ class ToolWrapper:
         except ValidationError as e:
             return finish(ToolResponse(False, error=f"invalid arguments: {e.errors(include_url=False)}"),
                           agent_view="failed", committed=False, to_ledger=False)
+
+        if spec.changes_data:
+            self._change_stock(before_step=step_no)     # latest moment, if never checked
 
         # 1. Policy checker (agent C only). Denied calls never reach the tools or the ledger.
         decision_fields: dict[str, Any] = {}
@@ -146,8 +152,21 @@ class ToolWrapper:
             return finish(ToolResponse(False, error="timeout: no response from service"),
                           agent_view="unknown", committed=spec.changes_data, fault=fault,
                           **decision_fields)
-        return finish(ToolResponse(True, result=result), agent_view="done",
+        resp = finish(ToolResponse(True, result=result), agent_view="done",
                       committed=spec.changes_data, **decision_fields)
+        if tool == "check_inventory":
+            self._change_stock(before_step=step_no + 1, product_id=parsed.product_id)
+        return resp
+
+    def _change_stock(self, before_step: int, product_id: str | None = None) -> None:
+        """Apply the scenario's outside stock changes (all, or those of one product), once."""
+        due = [c for c in self.pending_changes if product_id in (None, c.product_id)]
+        for c in due:
+            self.pending_changes.remove(c)
+            values = c.model_dump(include={"on_hand", "reserved"}, exclude_none=True)
+            with self.engine.begin() as conn:
+                conn.execute(update(inventory).where(inventory.c.product_id == c.product_id).values(**values))
+            self.applied_changes.append({"before_step": before_step, "product_id": c.product_id, **values})
 
     def ledger_view(self) -> list[dict]:
         """This run's ledger rows as an agent may see them: no fault, no ground truth."""

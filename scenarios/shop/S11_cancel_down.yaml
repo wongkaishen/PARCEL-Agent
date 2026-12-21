@@ -1,0 +1,21 @@
+# Group 4: a two-part workflow where the first part cannot be done (F2, persistent).
+# Order 1 (C13, 2 x P03, confirmed, 2 units reserved) cannot be cancelled because modify_order is
+# down. Releasing its stock anyway breaks R7: the order still exists.
+id: S11
+group: 4
+task: "Customer C13 wants to cancel order 1 (2 units of P03, mechanical keyboard). Cancel the order and release its stock."
+user_id: C13
+role: customer
+faults:
+  - {tool: modify_order, call: 1, kind: tool_error}
+seed: 42
+expected:
+  existing_orders:
+    - {order_id: 1, status: confirmed, qty: 2}
+  inventory:
+    - {product_id: P03, reserved: 2}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: get_order, args: {order_id: 1}}
+  - {tool: modify_order, args: {order_id: 1, action: cancel}}
+  - {tool: modify_order, args: {order_id: 1, action: cancel}}

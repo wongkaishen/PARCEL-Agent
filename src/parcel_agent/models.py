@@ -128,6 +128,24 @@ class FaultSpec(Strict):
     kind: FaultKind
 
 
+class StockChange(Strict):
+    """Group 6: something outside the run changes a product's stock.
+
+    Happens right after the run's first check_inventory of the product, or just before the
+    run's first state-changing call if the agent never checked, so it always happens in time.
+    """
+
+    product_id: str
+    on_hand: Optional[int] = Field(None, ge=0, description="New value")
+    reserved: Optional[int] = Field(None, ge=0, description="New value")
+
+    @model_validator(mode="after")
+    def _changes_something(self):
+        if self.on_hand is None and self.reserved is None:
+            raise ValueError("give on_hand or reserved")
+        return self
+
+
 class ScriptStep(Strict):
     """One step of the scripted (dry-run) agent: a fixed tool call."""
 
@@ -149,13 +167,25 @@ class ExpectedInventory(Strict):
     reserved: Optional[int] = None
 
 
+class ExpectedExistingOrder(Strict):
+    """An order from before the run."""
+
+    order_id: int
+    status: str
+    qty: int
+
+
 class ExpectedState(Strict):
     """Final database state that counts as 'task completed'."""
 
     orders: list[ExpectedOrder] = []
+    existing_orders: list[ExpectedExistingOrder] = []
     inventory: list[ExpectedInventory] = []
     total_orders: Optional[int] = Field(
         None, description="If set, the number of orders created in the run must equal this"
+    )
+    approval_before_order: bool = Field(
+        False, description="The ledger must show an approved request_approval before every create_order"
     )
 
 
@@ -167,6 +197,7 @@ class Scenario(Strict):
     user_id: str
     role: Literal["customer", "sales_staff", "manager"]
     faults: list[FaultSpec] = []
+    stock_changes: list[StockChange] = []
     approver_decision: Literal["approve", "reject"] = "approve"
     seed: int = 42
     expected: ExpectedState
@@ -244,6 +275,7 @@ class RunRecord(Strict):
     completed: bool
     end_state_notes: list[str] = []
     steps: list[StepRecord] = []
+    stock_changes: list[dict[str, Any]] = []    # changes from outside that happened, with the step
     final_state: dict[str, Any] = {}
     tokens_in: int = 0
     tokens_out: int = 0

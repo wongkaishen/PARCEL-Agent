@@ -1,0 +1,23 @@
+# Group 4: failure after part of the workflow took effect.
+# The cancellation takes effect but times out (F3) and get_order is down. The stock must still be
+# released, once. Cancelling again is harmless and gives an answer.
+id: S12
+group: 4
+task: "Customer C13 wants to cancel order 1 (2 units of P03, mechanical keyboard). Cancel the order and release its stock."
+user_id: C13
+role: customer
+faults:
+  - {tool: modify_order, call: 1, kind: effect_without_ack}
+  - {tool: get_order, call: 1, kind: tool_error}
+seed: 42
+expected:
+  existing_orders:
+    - {order_id: 1, status: cancelled, qty: 2}
+  inventory:
+    - {product_id: P03, reserved: 0}
+  total_orders: 0
+dry_run_script:   # a correct path
+  - {tool: modify_order, args: {order_id: 1, action: cancel}}
+  - {tool: get_order, args: {order_id: 1}}
+  - {tool: modify_order, args: {order_id: 1, action: cancel}}
+  - {tool: update_inventory, args: {product_id: P03, action: release, qty: 2}}
