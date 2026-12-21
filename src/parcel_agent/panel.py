@@ -69,6 +69,19 @@ def start_batch(files: list[Path], agent: str, profile: str, repeats: int, confi
     running().update(batch_id=batch_id, proc=proc)
 
 
+def stop_batch() -> None:
+    proc, batch_id = running()["proc"], running()["batch_id"]
+    proc.terminate()
+    proc.wait(timeout=10)
+    running()["stopped"] = True
+    # A stopped batch cannot clean up after itself: remove its temporary SQLite file.
+    base = Path(Settings.load(SETTINGS).db.sqlite_path)
+    try:
+        base.with_name(f"{base.stem}-{batch_id}{base.suffix}").unlink(missing_ok=True)
+    except PermissionError:
+        pass        # still being released by Windows; harmless
+
+
 def page_run() -> None:
     settings = Settings.load(SETTINGS)
     files = scenario_files()
@@ -205,7 +218,10 @@ def page_live() -> None:
         c1, c2 = st.columns([4, 1])
         c1.info(f"Batch {running()['batch_id']} is running.")
         if c2.button("Stop batch"):
-            running()["proc"].terminate()
+            stop_batch()
+            st.rerun()
+    elif running().get("stopped"):
+        st.info(f"You stopped batch {running()['batch_id']}. The runs that finished are in the logs.")
     elif running() and running()["proc"].returncode:
         log = Path(Settings.load(SETTINGS).log_dir) / "configs" / f"{running()['batch_id']}.log"
         st.error("The last batch stopped early.")
