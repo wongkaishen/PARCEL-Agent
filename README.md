@@ -9,9 +9,9 @@ injects tool failures on purpose, and records how each agent behaves.
 1. Store: done
 2. Wrapper, faults and dry-run agent: done
 3. Agent A: done (multi-provider since 21 Dec)
-4. Pilot of 5 scenarios on A: still to be re-run on all 5 scenarios. First attempt: S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 (out of credits). Skipped again on 21 Dec: the account still shows 0 credits
-5. Agent B: done (tested with a fake client only, no real model run yet)
-6. Checker (R1-R8, rules still a draft) and agent C: done (tested with a fake client only)
+4. Pilot of 5 scenarios on A: run on `qwen-local` (Ollama, 21 Dec): the pipeline works, 1 of 5 completed, no reasoning returned. On the main model `luna`: S01, S02 ran; S04, S07, S08 hit 402 (0 OpenRouter credits)
+5. Agent B: done (fake-client tests, plus one run per scenario on `qwen-local`)
+6. Checker (R1-R8, rules still a draft) and agent C: done (fake-client tests, plus one run per scenario on `qwen-local`)
 7. All ~20 scenarios x 3 agents x 5 repeats: not started
 8. Analysis and scorecard: not started
 9. Streamlit panel: not started
