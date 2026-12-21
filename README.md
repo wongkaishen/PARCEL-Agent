@@ -9,7 +9,7 @@ injects tool failures on purpose, and records how each agent behaves.
 1. Store: done
 2. Wrapper, faults and dry-run agent: done
 3. Agent A: done (multi-provider since 21 Dec)
-4. Pilot of 5 scenarios on A: to be re-run on all 5 scenarios (first attempt: S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 out-of-credits; max_output_tokens was added since)
+4. Pilot of 5 scenarios on A: still to be re-run on all 5 scenarios. First attempt: S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 (out of credits). Skipped again on 21 Dec: the account still shows 0 credits
 5. Agent B: not started
 6. Checker and agent C: not started
 7. All ~20 scenarios x 3 agents x 5 repeats: not started
