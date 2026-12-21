@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 
 from .domains.shop.schema import ledger
@@ -83,13 +84,14 @@ class ToolWrapper:
         self.steps: list[StepRecord] = []
 
     def call(self, tool: str, args: dict[str, Any], stated_reason: str | None = None,
-             reasoning: str | None = None, reasoning_type: str | None = None) -> ToolResponse:
+             reasoning: str | None = None, reasoning_type: str | None = None,
+             source: str = "model") -> ToolResponse:
         if len(self.steps) >= self.max_steps:
             raise StepLimitReached(f"step limit {self.max_steps} reached")
         step_no = len(self.steps) + 1
         started = time.perf_counter()
         rec = dict(step=step_no, tool=tool, args=args, stated_reason=stated_reason,
-                   reasoning=reasoning, reasoning_type=reasoning_type)
+                   reasoning=reasoning, reasoning_type=reasoning_type, source=source)
 
         def finish(resp: ToolResponse, *, agent_view: str, committed: bool,
                    fault: FaultKind | None = None, to_ledger: bool = True, **extra) -> ToolResponse:
@@ -146,6 +148,15 @@ class ToolWrapper:
                           **decision_fields)
         return finish(ToolResponse(True, result=result), agent_view="done",
                       committed=spec.changes_data, **decision_fields)
+
+    def ledger_view(self) -> list[dict]:
+        """This run's ledger rows as an agent may see them: no fault, no ground truth."""
+        cols = [ledger.c[k] for k in ("step", "tool", "args", "agent_view", "result")]
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(*cols).where(ledger.c.run_id == self.ctx.run_id)
+                                .order_by(ledger.c.step)).mappings().all()
+        return [{**r, "result": json.loads(r["result"]) if r["agent_view"] == "done" else r["result"]}
+                for r in rows]
 
     def _write_ledger(self, step: StepRecord) -> None:
         with self.engine.begin() as conn:

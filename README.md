@@ -10,7 +10,7 @@ injects tool failures on purpose, and records how each agent behaves.
 2. Wrapper, faults and dry-run agent: done
 3. Agent A: done (multi-provider since 21 Dec)
 4. Pilot of 5 scenarios on A: still to be re-run on all 5 scenarios. First attempt: S01, S02 ran; S04, S07, S08 hit OpenRouter's 402 (out of credits). Skipped again on 21 Dec: the account still shows 0 credits
-5. Agent B: not started
+5. Agent B: done (tested with a fake client only, no real model run yet)
 6. Checker and agent C: not started
 7. All ~20 scenarios x 3 agents x 5 repeats: not started
 8. Analysis and scorecard: not started
@@ -32,6 +32,7 @@ pytest                            # never calls a real API
 parcel validate scenarios/shop
 parcel run scenarios/shop --agent scripted                 # dry run, no LLM, free
 parcel run scenarios/shop --agent A                        # main model (main_model in settings)
+parcel run scenarios/shop --agent B                        # adaptive recovery
 parcel run scenarios/shop --agent A --model qwen-local     # any model profile
 ```
 

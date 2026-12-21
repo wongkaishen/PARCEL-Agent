@@ -78,4 +78,7 @@ limits:                    # the same for every model
   api_timeout_s: 60
   api_retries: 3
 
+recovery:                  # agents B and C only
+  max_retries: 2           # automatic retries after a failed tool call (each one is a step)
+
 log_dir: runs

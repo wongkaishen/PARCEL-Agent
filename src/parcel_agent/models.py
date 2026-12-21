@@ -35,6 +35,12 @@ class Limits(Strict):
     max_output_tokens: int = Field(16_000, gt=0, description="Per model call, every provider")
 
 
+class RecoverySettings(Strict):
+    """Agents B and C only."""
+
+    max_retries: int = Field(2, ge=0, description="Automatic retries after a failed tool call")
+
+
 class Price(Strict):
     """USD per 1M tokens, for providers that do not report cost. Must name its source."""
 
@@ -62,6 +68,7 @@ class Settings(Strict):
     policy_file: str = "policies/shop_v1.yaml"
     db: DbSettings = DbSettings()
     limits: Limits = Limits()
+    recovery: RecoverySettings = RecoverySettings()
     log_dir: str = "runs"
 
     @model_validator(mode="after")
@@ -163,6 +170,7 @@ class StepRecord(Strict):
     error: Optional[str] = None
     checker_decision: Optional[Literal["allow", "deny"]] = None
     rule_id: Optional[str] = None
+    source: Literal["model", "recovery"] = "model"   # recovery: made by agent B/C's code
     stated_reason: Optional[str] = None
     reasoning: Optional[str] = None
     reasoning_type: Optional[Literal["summary", "text", "none"]] = None

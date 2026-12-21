@@ -61,6 +61,7 @@ class BaselineAgent:
         tool_defs = agent_tools()
         messages: list[dict] = [{"role": "user", "content": scenario.task}]
         turn = 0
+        self.start_run(tools, settings)
 
         while True:
             turn += 1
@@ -90,14 +91,25 @@ class BaselineAgent:
                 return usage
 
             for call in reply.tool_calls:
+                first = len(tools.steps) + 1
                 try:
-                    resp = self._run_tool(call, tools, reply)
+                    output, is_error = self.handle_call(call, tools, reply)
                 except StepLimitReached:
                     usage.status = "step_limit"
                     return usage
-                record.tool_steps.append(len(tools.steps))
-                messages.append({"role": "tool", "call": call, "output": resp.to_text(),
-                                 "is_error": not resp.ok})
+                finally:
+                    record.tool_steps += range(first, len(tools.steps) + 1)
+                messages.append({"role": "tool", "call": call, "output": output,
+                                 "is_error": is_error})
+
+    # The two hooks below are the only parts agent B replaces.
+    def start_run(self, tools: ToolWrapper, settings: Settings) -> None:
+        pass
+
+    def handle_call(self, call: ToolCall, tools: ToolWrapper, reply: Reply) -> tuple[str, bool]:
+        """Run one tool call. Returns the text for the model and whether it is an error."""
+        resp = self._run_tool(call, tools, reply)
+        return resp.to_text(), not resp.ok
 
     def after_run(self, usage: AgentUsage, settings: Settings) -> None:
         """Called by the runner after the timed part (e.g. OpenRouter provider lookup)."""
